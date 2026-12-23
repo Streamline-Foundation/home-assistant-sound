@@ -117,9 +117,15 @@ async def _async_validate(
     return data
 
 
-def _title(url: str) -> str:
-    """Name an entry after the host it talks to."""
-    return f"SOUND ({urlsplit(url).hostname})"
+# The name of the first server. Entity ids are made from it and stay as they
+# were made, so it carries no address: `sensor.sound_tracks`, not
+# `sensor.sound_192_168_1_50_tracks`.
+_FIRST_TITLE = "SOUND"
+
+
+def _host_title(url: str) -> str:
+    """Name an entry after the host it talks to, to tell a second server apart."""
+    return f"{_FIRST_TITLE} ({urlsplit(url).hostname})"
 
 
 class SoundConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -159,7 +165,10 @@ class SoundConfigFlow(ConfigFlow, domain=DOMAIN):
                 # SOUND has no public serial number, so the address is what
                 # keeps one server from being added twice.
                 self._async_abort_entries_match({CONF_URL: data[CONF_URL]})
-                return self.async_create_entry(title=_title(data[CONF_URL]), data=data)
+                title = (
+                    _host_title(data[CONF_URL]) if self._async_current_entries() else _FIRST_TITLE
+                )
+                return self.async_create_entry(title=title, data=data)
 
         return self.async_show_form(
             step_id="user",
@@ -209,9 +218,12 @@ class SoundConfigFlow(ConfigFlow, domain=DOMAIN):
                         and other.data.get(CONF_URL) == data[CONF_URL]
                     ):
                         return self.async_abort(reason="already_configured")
-                return self.async_update_reload_and_abort(
-                    entry, title=_title(data[CONF_URL]), data=data
-                )
+                # A name made from the old address follows the server to its
+                # new one. Any other name, the user's own included, is kept.
+                title = entry.title
+                if title == _host_title(entry.data[CONF_URL]):
+                    title = _host_title(data[CONF_URL])
+                return self.async_update_reload_and_abort(entry, title=title, data=data)
 
         return self.async_show_form(
             step_id="reconfigure",

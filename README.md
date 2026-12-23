@@ -83,6 +83,10 @@ Open the link, add the repository, and install **Streamline SOUND**.
 3. Optionally enter a SOUND key. Leave it empty to get the status sensors
    only.
 
+The first server is named **SOUND**, so its entities get ids such as
+`sensor.sound_tracks`. A second server gets its host in the name, to tell the
+two apart. Rename either one freely; a name you chose is kept.
+
 To change the address or the key later, open the integration and choose
 **Reconfigure**. To choose what a speaker is sent (MP3 at up to 320 kbps, the
 original file when it is lossless, or MP3 at 128 kbps), choose **Configure**.

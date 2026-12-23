@@ -15,7 +15,7 @@ from custom_components.streamline_sound.const import (
     SCOPE_OWNER,
 )
 
-from .conftest import BASE_URL, LIMITED_KEY, OWNER_KEY, SoundServer, make_entry
+from .conftest import BASE_URL, LIMITED_KEY, OWNER_KEY, SoundServer, load, make_entry
 
 
 async def _start(hass: HomeAssistant) -> str:
@@ -34,7 +34,9 @@ async def test_user_flow_without_a_key(hass: HomeAssistant, sound: SoundServer) 
     )
     await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["title"] == "SOUND (sound.test)"
+    # The first server is plain "SOUND": entity ids are made from the name and
+    # should not carry an address.
+    assert result["title"] == "SOUND"
     assert result["data"] == {CONF_URL: BASE_URL, CONF_KEY_SCOPE: SCOPE_NONE}
     assert result["result"].state is ConfigEntryState.LOADED
     assert {url.raw_path for url, _ in sound.calls()} == {"/health", "/api/library/generation"}
@@ -101,6 +103,22 @@ async def test_unexpected_error_is_shown_not_raised(
     result = await hass.config_entries.flow.async_configure(flow_id, {CONF_URL: BASE_URL})
     assert result["type"] is FlowResultType.FORM
     assert result["errors"] == {"base": "unknown"}
+
+
+async def test_a_second_server_is_named_after_its_host(
+    hass: HomeAssistant, sound: SoundServer
+) -> None:
+    """Only a second server gets its host in the name, to tell the two apart."""
+    make_entry(SCOPE_NONE, title="SOUND").add_to_hass(hass)
+    sound.mocker.get("http://cabin.test:51823/health", json=load("health"))
+    sound.mocker.get("http://cabin.test:51823/api/library/generation", json=load("generation"))
+    flow_id = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(
+        flow_id, {CONF_URL: "http://cabin.test:51823"}
+    )
+    await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["title"] == "SOUND (cabin.test)"
 
 
 async def test_the_same_server_is_not_added_twice(hass: HomeAssistant, sound: SoundServer) -> None:
@@ -172,6 +190,32 @@ async def test_reconfigure_drops_the_key(hass: HomeAssistant, sound: SoundServer
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
     assert entry.data == {CONF_URL: BASE_URL, CONF_KEY_SCOPE: SCOPE_NONE}
+
+
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("SOUND", "SOUND"),
+        ("Music in the cabin", "Music in the cabin"),
+        ("SOUND (sound.test)", "SOUND (cabin.test)"),
+    ],
+)
+async def test_reconfigure_keeps_the_name(
+    hass: HomeAssistant, sound: SoundServer, title: str, expected: str
+) -> None:
+    """A new address changes the name only when the name was made from the old one."""
+    entry = make_entry(SCOPE_NONE, title=title)
+    entry.add_to_hass(hass)
+    sound.mocker.get("http://cabin.test:51823/health", json=load("health"))
+    sound.mocker.get("http://cabin.test:51823/api/library/generation", json=load("generation"))
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_URL: "http://cabin.test:51823"}
+    )
+    await hass.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.data[CONF_URL] == "http://cabin.test:51823"
+    assert entry.title == expected
 
 
 async def test_reconfigure_shows_errors(hass: HomeAssistant, sound: SoundServer) -> None:

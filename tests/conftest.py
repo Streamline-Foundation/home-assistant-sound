@@ -168,7 +168,8 @@ def make_entry(scope: str = SCOPE_OWNER, **kwargs: Any) -> MockConfigEntry:
         data[CONF_API_KEY] = OWNER_KEY
     elif scope == SCOPE_LIMITED:
         data[CONF_API_KEY] = LIMITED_KEY
-    return MockConfigEntry(domain=DOMAIN, title="SOUND (sound.test)", data=data, **kwargs)
+    kwargs.setdefault("title", "SOUND (sound.test)")
+    return MockConfigEntry(domain=DOMAIN, data=data, **kwargs)
 
 
 type SetupEntry = Callable[..., Any]
