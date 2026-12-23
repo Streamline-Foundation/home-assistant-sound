@@ -6,11 +6,12 @@ server as sensors, and puts the server's library in the media browser so a
 track can be played on any speaker Home Assistant controls.
 
 > **Status: the sensors have had one trial on a real system; the media
-> browser has had none.** On 2026-12-23 the integration was installed by hand
-> in one Home Assistant (Core 2026.12.2) and set up with no key against one
-> SOUND server (1.4.68). Nothing has been browsed with a key, and nothing has
-> been played on a real speaker. See [What has been tried](#what-has-been-tried)
-> and [What has not been tried](#what-has-not-been-tried).
+> browser has had none.** On 2026-12-23 the integration was installed in one
+> Home Assistant (Core 2026.12.2), by hand and then from the Marketplace, and
+> set up with no key against one SOUND server (1.4.68). Nothing has been
+> browsed with a key, and nothing has been played on a real speaker. See
+> [What has been tried](#what-has-been-tried) and
+> [What has not been tried](#what-has-not-been-tried).
 
 ## What you get
 
@@ -147,15 +148,18 @@ SOUND server at version 1.4.68 on the same network.
   Connection, Health, Tracks, Last scan, Last restart and Version had values,
   and DLNA was there but disabled, as intended.
 - **SOUND** appeared under **Media**. With no key it opened to an empty
-  folder with no explanation. The code now says a key is needed instead;
-  that change has a test, and has not yet been seen on a real system.
+  folder with no explanation. It now says that browsing needs a key and where
+  to add one; that message was seen after the Marketplace install below.
 - The Marketplace refused the repository while it was private ("GitHub
-  answered with an error: Not Found"). It became public later that day; the
-  Marketplace install has not been tried since.
+  answered with an error: Not Found"). Once it was public, **Add from link**
+  accepted it, and **Install** put the newest commit over the copy installed
+  by hand. After a restart the server set up earlier was still there, with
+  the same values and nothing from the integration in the log.
 
 ## What has not been tried
 
-- Installing from the Marketplace.
+- Installing a release from the Marketplace. There is no release yet, so the
+  Marketplace installed the newest commit.
 - Any key: the library counts, the scan sensor, and everything in the media
   browser. For those the tests still stand alone, against a mocked server
   that follows SOUND's route code at version 1.4.67.
@@ -164,8 +168,6 @@ SOUND server at version 1.4.68 on the same network.
 - Playing on any real speaker. A lossless file sent at "High" quality is
   converted to MP3 as it plays the first time; whether Cast, Sonos, AirPlay
   or other speakers accept that stream is unknown.
-- The HACS validation. It only checks public repositories and failed for
-  that reason while this one was private. `hassfest` passes on GitHub.
 
 ## Development
 
