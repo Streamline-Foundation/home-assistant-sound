@@ -98,13 +98,21 @@ async def test_root_with_two_servers(
 async def test_no_server_with_a_key(
     hass: HomeAssistant, setup_entry: Any, sound: SoundServer
 ) -> None:
-    """Without a key there is nothing to browse, and SOUND is not asked."""
+    """Without a key the top level says a key is needed, and SOUND is not asked.
+
+    Home Assistant lists SOUND under Media whether or not there is a key. An
+    empty folder there reads as an empty library (seen in the first trial on
+    a real Home Assistant, 2026-12-23).
+    """
     entry = await setup_entry(SCOPE_NONE)
     before = len(sound.calls())
-    root = await _browse(hass, ROOT)
-    assert root.children == []
-    with pytest.raises(BrowseError):
+    with pytest.raises(BrowseError) as raised:
+        await _browse(hass, ROOT)
+    assert raised.value.translation_key == "no_key"
+    assert "needs a key" in str(raised.value)
+    with pytest.raises(BrowseError) as raised:
         await _browse(hass, _uri(entry, "artists", "1"))
+    assert raised.value.translation_key == "server_not_available"
     assert len(sound.calls()) == before
 
 

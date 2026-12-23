@@ -164,6 +164,10 @@ class SoundMediaSource(MediaSource):
         """Return what is at a place in the library."""
         entries = self._entries()
         if not item.identifier:
+            if not entries:
+                # SOUND is listed under Media as soon as the integration is
+                # loaded. Without a key, say why there is nothing to show.
+                raise BrowseError(translation_domain=DOMAIN, translation_key="no_key")
             if len(entries) == 1:
                 return self._menu(entries[0], root=True)
             return BrowseMediaSource(

@@ -5,11 +5,12 @@ A custom integration that connects Home Assistant to a
 server as sensors, and puts the server's library in the media browser so a
 track can be played on any speaker Home Assistant controls.
 
-> **Status: not yet tried on a real system.** Every test in this repository
-> runs against a mocked SOUND server written from SOUND's route code. The
-> integration has not been loaded into a running Home Assistant, has not
-> talked to a running SOUND server, and nothing has been played on a real
-> speaker. See [What has not been tried](#what-has-not-been-tried).
+> **Status: the sensors have had one trial on a real system; the media
+> browser has had none.** On 2026-12-23 the integration was installed by hand
+> in one Home Assistant (Core 2026.12.2) and set up with no key against one
+> SOUND server (1.4.68). Nothing has been browsed with a key, and nothing has
+> been played on a real speaker. See [What has been tried](#what-has-been-tried)
+> and [What has not been tried](#what-has-not-been-tried).
 
 ## What you get
 
@@ -34,8 +35,9 @@ proxy without the owner key, Version stays unknown.
 
 ### Media browser
 
-With a key, **SOUND** appears under **Media**. Browse by artist, by album or
-by what was added recently, pick a speaker, and play a track.
+**SOUND** appears under **Media**. With a key, browse by artist, by album or
+by what was added recently, pick a speaker, and play a track. Without a key
+it says that browsing needs one.
 
 A track can also be played from an automation. Copy its `media_content_id`
 from the media browser:
@@ -133,17 +135,37 @@ only when someone opens it in the media browser.
   Home Assistant app when you are away from home.
 - **Large libraries** are listed 200 artists or albums to a page.
 
+## What has been tried
+
+One trial, on 2026-12-23: Home Assistant OS 18.4 with Core 2026.12.2, and a
+SOUND server at version 1.4.68 on the same network.
+
+- Installed by hand (the folder copied into `custom_components/`, then a
+  restart). Home Assistant listed **Streamline SOUND** with its icon, and its
+  log had no entry from the integration.
+- Set up with the server's address and no key. Seven entities were created:
+  Connection, Health, Tracks, Last scan, Last restart and Version had values,
+  and DLNA was there but disabled, as intended.
+- **SOUND** appeared under **Media**. With no key it opened to an empty
+  folder with no explanation. The code now says a key is needed instead;
+  that change has a test, and has not yet been seen on a real system.
+- The Marketplace refused the repository while it was private ("GitHub
+  answered with an error: Not Found"), so the Marketplace install has not
+  been tried.
+
 ## What has not been tried
 
-- Loading the integration in a running Home Assistant. It loads in Home
-  Assistant's test harness (2026.12.3).
-- Talking to a running SOUND server. The mocked server follows SOUND's route
-  code at version 1.4.67.
+- Installing from the Marketplace.
+- Any key: the library counts, the scan sensor, and everything in the media
+  browser. For those the tests still stand alone, against a mocked server
+  that follows SOUND's route code at version 1.4.67.
+- A server that goes down and comes back, a refused key, and a changed
+  address, on a real system.
 - Playing on any real speaker. A lossless file sent at "High" quality is
   converted to MP3 as it plays the first time; whether Cast, Sonos, AirPlay
   or other speakers accept that stream is unknown.
-- `hassfest` and the HACS validation. Their workflows are in
-  `.github/workflows/` and run on GitHub.
+- The HACS validation. It only checks public repositories, so it fails
+  while this one is private. `hassfest` passes on GitHub.
 
 ## Development
 

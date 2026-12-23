@@ -134,6 +134,9 @@
     "not_playable": {
       "message": "Only a track can be played."
     },
+    "no_key": {
+      "message": "Browsing the library needs a key. Add one to your SOUND server under Settings > Devices & services > Streamline SOUND > Reconfigure."
+    },
     "server_not_available": {
       "message": "That SOUND server is not set up with a key, or is not loaded."
     },
