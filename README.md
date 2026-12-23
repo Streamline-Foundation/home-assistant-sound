@@ -186,6 +186,15 @@ without the extra a newer, incompatible version of it is installed.
 `tests/fixtures/README.md` says which SOUND route each fixture was written
 from.
 
+The icon is drawn in `assets/icon.svg`: SOUND's own speaker and waves, white
+on a teal tile with transparent corners. After changing it, render both
+sizes:
+
+```sh
+rsvg-convert -w 256 -h 256 assets/icon.svg -o custom_components/streamline_sound/brand/icon.png
+rsvg-convert -w 512 -h 512 assets/icon.svg -o "custom_components/streamline_sound/brand/icon@2x.png"
+```
+
 ## Licence
 
 MIT. See [LICENSE](LICENSE).
