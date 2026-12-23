@@ -46,6 +46,12 @@ LIMITED_KEY = "sound_limited_limited"
 STREAM_TOKEN = "header.payload.signature"
 TRACK_PATH = "/music/Big Star/#1 Record/01 Feel.flac"
 TRACK_PATH_ENCODED = "%2Fmusic%2FBig%20Star%2F%231%20Record%2F01%20Feel.flac"
+TRACK_2_PATH = "/music/Big Star/#1 Record/02 The Ballad of El Goodo.flac"
+TRACK_2_PATH_ENCODED = (
+    "%2Fmusic%2FBig%20Star%2F%231%20Record%2F02%20The%20Ballad%20of%20El%20Goodo.flac"
+)
+COVER_HASH = "aaaa1111"
+COVER_BYTES = b"not really a picture"
 
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 
@@ -90,6 +96,9 @@ class SoundServer:
         )
         self.route("/api/library/recently-added", PLAYBACK, load("recently_added"))
         self.route(f"/api/v1/tracks/{TRACK_PATH_ENCODED}/artifacts", PLAYBACK, self._artifacts)
+        self.route(f"/api/v1/tracks/{TRACK_2_PATH_ENCODED}/artifacts", PLAYBACK, self._artifacts)
+        # SOUND serves covers to anyone (`simpleAuth.ts:409-430`).
+        self.route(f"/api/sound/artwork/{COVER_HASH}", PUBLIC, COVER_BYTES)
 
     def route(self, raw_path: str, access: str, payload: Any) -> None:
         """Set what a route answers. `payload` may be a function of (url, key)."""
@@ -152,6 +161,14 @@ class SoundServer:
             raise payload
         if isinstance(payload, tuple):
             return reply(*payload)
+        if isinstance(payload, bytes):
+            return AiohttpClientMockResponse(
+                method=method,
+                url=url,
+                status=200,
+                response=payload,
+                headers={"Content-Type": "image/jpeg"},
+            )
         return reply(200, payload)
 
 
@@ -205,12 +222,16 @@ def state_of(hass: HomeAssistant, entry: MockConfigEntry, platform: str, key: st
 
 __all__ = [
     "BASE_URL",
+    "COVER_BYTES",
+    "COVER_HASH",
     "LIMITED_KEY",
     "OWNER_KEY",
     "SCOPE_LIMITED",
     "SCOPE_NONE",
     "SCOPE_OWNER",
     "STREAM_TOKEN",
+    "TRACK_2_PATH",
+    "TRACK_2_PATH_ENCODED",
     "TRACK_PATH",
     "TRACK_PATH_ENCODED",
     "SoundServer",

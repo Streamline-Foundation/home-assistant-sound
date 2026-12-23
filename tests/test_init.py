@@ -55,7 +55,7 @@ async def test_load_and_unload(hass: HomeAssistant, setup_entry: Any) -> None:
     [
         (
             SCOPE_NONE,
-            {"online", "problem", "tracks", "last_scan", "version", "started", "dlna"},
+            {"online", "problem", "tracks", "last_scan", "version", "started", "dlna", "player"},
         ),
         (
             SCOPE_LIMITED,
@@ -71,6 +71,7 @@ async def test_load_and_unload(hass: HomeAssistant, setup_entry: Any) -> None:
                 "version",
                 "started",
                 "dlna",
+                "player",
             },
         ),
         (
@@ -88,6 +89,7 @@ async def test_load_and_unload(hass: HomeAssistant, setup_entry: Any) -> None:
                 "version",
                 "started",
                 "dlna",
+                "player",
             },
         ),
     ],

@@ -18,6 +18,14 @@ SCOPE_OWNER = "owner"
 CONF_QUALITY = "quality"
 DEFAULT_QUALITY = QUALITY_HIGH
 
+# The media players the SOUND player offers as speakers. Empty means all.
+CONF_SPEAKERS = "speakers"
+
+# The dashboard card: one JavaScript module inside the integration's folder,
+# served by Home Assistant under this address.
+CARD_URL_BASE = f"/{DOMAIN}"
+CARD_FILE = "streamline-sound-card.js"
+
 # One round of reads a minute. Every route in it answers from memory.
 UPDATE_INTERVAL = timedelta(seconds=60)
 
