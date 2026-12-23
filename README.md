@@ -59,7 +59,7 @@ data:
 
 ## Install
 
-### From the Marketplace (once this repository is public)
+### From the Marketplace
 
 [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Streamline-Foundation&repository=home-assistant-sound&category=integration)
 
@@ -150,8 +150,8 @@ SOUND server at version 1.4.68 on the same network.
   folder with no explanation. The code now says a key is needed instead;
   that change has a test, and has not yet been seen on a real system.
 - The Marketplace refused the repository while it was private ("GitHub
-  answered with an error: Not Found"), so the Marketplace install has not
-  been tried.
+  answered with an error: Not Found"). It became public later that day; the
+  Marketplace install has not been tried since.
 
 ## What has not been tried
 
@@ -164,8 +164,8 @@ SOUND server at version 1.4.68 on the same network.
 - Playing on any real speaker. A lossless file sent at "High" quality is
   converted to MP3 as it plays the first time; whether Cast, Sonos, AirPlay
   or other speakers accept that stream is unknown.
-- The HACS validation. It only checks public repositories, so it fails
-  while this one is private. `hassfest` passes on GitHub.
+- The HACS validation. It only checks public repositories and failed for
+  that reason while this one was private. `hassfest` passes on GitHub.
 
 ## Development
 
@@ -183,3 +183,7 @@ without the extra a newer, incompatible version of it is installed.
 
 `tests/fixtures/README.md` says which SOUND route each fixture was written
 from.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE).
