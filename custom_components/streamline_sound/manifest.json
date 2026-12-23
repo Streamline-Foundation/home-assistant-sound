@@ -1,0 +1,16 @@
+{
+  "domain": "streamline_sound",
+  "name": "Streamline SOUND",
+  "categories": [
+    "media_entertainment.music_radio_services",
+    "computers_network.nas_servers"
+  ],
+  "codeowners": ["@xtamtamx"],
+  "config_flow": true,
+  "connectivity": ["network"],
+  "documentation": "https://github.com/Streamline-Foundation/home-assistant-sound",
+  "integration_type": "service",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Streamline-Foundation/home-assistant-sound/issues",
+  "version": "0.1.0"
+}

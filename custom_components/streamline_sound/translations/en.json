@@ -1,0 +1,153 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to SOUND",
+        "description": "Enter the address of your SOUND server on your network. A key is optional: without one you get the status sensors, with one you also get the library counts and can browse and play your library.",
+        "data": {
+          "url": "Address",
+          "api_key": "Key"
+        },
+        "data_description": {
+          "url": "The address of the server as this Home Assistant reaches it, like http://192.168.1.50:51823.",
+          "api_key": "A SOUND key. The owner key gives full control of the server, so use a limited key when your SOUND version offers one."
+        }
+      },
+      "reauth_confirm": {
+        "title": "SOUND refused the key",
+        "description": "The server at {url} no longer accepts the stored key. Enter one that works.",
+        "data": {
+          "api_key": "Key"
+        },
+        "data_description": {
+          "api_key": "A SOUND key. The owner key gives full control of the server, so use a limited key when your SOUND version offers one."
+        }
+      },
+      "reconfigure": {
+        "title": "Change the SOUND connection",
+        "description": "Enter the address of the server, and a key if you want one. Leave the key empty to keep only the status sensors.",
+        "data": {
+          "url": "Address",
+          "api_key": "Key"
+        },
+        "data_description": {
+          "url": "The address of the server as this Home Assistant reaches it, like http://192.168.1.50:51823.",
+          "api_key": "A SOUND key. The owner key gives full control of the server, so use a limited key when your SOUND version offers one."
+        }
+      }
+    },
+    "error": {
+      "invalid_url": "That is not an http or https address.",
+      "cannot_connect": "The server did not answer at that address.",
+      "not_sound": "Something answered at that address, but it is not a SOUND server.",
+      "invalid_auth": "SOUND refused that key.",
+      "unknown": "Something unexpected went wrong. The Home Assistant log has the details."
+    },
+    "abort": {
+      "already_configured": "This server is already set up.",
+      "reauth_successful": "The new key works.",
+      "reconfigure_successful": "The connection was changed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "SOUND options",
+        "data": {
+          "quality": "Quality sent to speakers"
+        },
+        "data_description": {
+          "quality": "What a speaker is given when you play a track from the media browser."
+        }
+      }
+    }
+  },
+  "selector": {
+    "quality": {
+      "options": {
+        "high": "High (MP3, up to 320 kbps)",
+        "lossless": "Original file when it is lossless",
+        "low": "Low (MP3, 128 kbps)"
+      }
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "online": {
+        "name": "Connection"
+      },
+      "problem": {
+        "name": "Health",
+        "state_attributes": {
+          "problems": {
+            "name": "Problems"
+          }
+        }
+      },
+      "scan_running": {
+        "name": "Library scan"
+      }
+    },
+    "sensor": {
+      "tracks": {
+        "name": "Tracks",
+        "unit_of_measurement": "tracks"
+      },
+      "albums": {
+        "name": "Albums",
+        "unit_of_measurement": "albums"
+      },
+      "artists": {
+        "name": "Artists",
+        "unit_of_measurement": "artists"
+      },
+      "library_size": {
+        "name": "Library size"
+      },
+      "library_duration": {
+        "name": "Total playing time"
+      },
+      "last_scan": {
+        "name": "Last scan"
+      },
+      "version": {
+        "name": "Version"
+      },
+      "started": {
+        "name": "Last restart"
+      },
+      "dlna": {
+        "name": "DLNA",
+        "state": {
+          "ok": "OK",
+          "degraded": "Degraded",
+          "unreachable": "Unreachable",
+          "stopped": "Stopped"
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "key_refused": {
+      "message": "SOUND refused the stored key."
+    },
+    "not_playable": {
+      "message": "Only a track can be played."
+    },
+    "server_not_available": {
+      "message": "That SOUND server is not set up with a key, or is not loaded."
+    },
+    "track_not_found": {
+      "message": "SOUND does not know that track any more."
+    },
+    "cannot_play": {
+      "message": "SOUND could not provide an address to play: {error}"
+    },
+    "cannot_browse": {
+      "message": "SOUND could not be browsed: {error}"
+    },
+    "unknown_item": {
+      "message": "That place in the library does not exist."
+    }
+  }
+}

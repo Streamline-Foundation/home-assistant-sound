@@ -1,0 +1,15 @@
+{
+  "artists": [
+    {
+      "name": "ZZ Top",
+      "trackCount": 9,
+      "albums": 1,
+      "duration": 2000.0,
+      "singlesOnly": false
+    }
+  ],
+  "total": 402,
+  "page": 2,
+  "limit": 200,
+  "hasMore": true
+}

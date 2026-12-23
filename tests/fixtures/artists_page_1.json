@@ -1,0 +1,22 @@
+{
+  "artists": [
+    {
+      "name": "AC/DC",
+      "trackCount": 10,
+      "albums": 1,
+      "duration": 2400.0,
+      "singlesOnly": false
+    },
+    {
+      "name": "Big Star",
+      "trackCount": 4,
+      "albums": 3,
+      "duration": 802.0,
+      "singlesOnly": false
+    }
+  ],
+  "total": 402,
+  "page": 1,
+  "limit": 200,
+  "hasMore": true
+}

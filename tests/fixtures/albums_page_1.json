@@ -1,0 +1,24 @@
+{
+  "albums": [
+    {
+      "album": "Back in Black",
+      "artist": "AC/DC",
+      "artwork_hash": null,
+      "trackCount": 10,
+      "duration": 2400.0,
+      "year": 1980
+    },
+    {
+      "album": "#1 Record",
+      "artist": "Big Star",
+      "artwork_hash": "aaaa1111",
+      "trackCount": 2,
+      "duration": 401.0,
+      "year": 1972
+    }
+  ],
+  "total": 2,
+  "page": 1,
+  "limit": 200,
+  "hasMore": false
+}

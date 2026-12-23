@@ -1,0 +1,43 @@
+{
+  "status": "ok",
+  "version": "1.4.67",
+  "degraded": [],
+  "stats_prewarm": {},
+  "library_cache": {},
+  "migrations": {},
+  "db_worker": {
+    "worker": true,
+    "late_responses": 0,
+    "late_responses_by_lane": {
+      "prewarm": 0,
+      "other": 0
+    },
+    "late_responses_unattributed": 0,
+    "abandoned_tracked": 0
+  },
+  "timestamp": "2026-12-23T15:00:00.000Z",
+  "services": {
+    "database": "ok",
+    "dlna": "unreachable",
+    "dlnaDetail": {
+      "httpBound": true,
+      "ssdpBound": true,
+      "advertisedAddress": "172.20.0.2",
+      "advertisedAddressSource": "interface",
+      "addressScope": "container",
+      "networkNamespace": "container-private",
+      "playbackAuth": "embedded-key",
+      "udnConflict": null,
+      "reachability": "unreachable",
+      "reason": "172.20.0.2 is a container address"
+    },
+    "sharp": "ok",
+    "sharpDetail": {},
+    "tunnel": "configured"
+  },
+  "library": {
+    "tracks": 1234,
+    "lastScanPath": "/music/private-folder"
+  },
+  "uptime": 86400.5
+}

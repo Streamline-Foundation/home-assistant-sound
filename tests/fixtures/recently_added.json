@@ -1,0 +1,37 @@
+{
+  "tracks": [
+    {
+      "id": "/music/Big Star/Radio City/12 September Gurls.mp3",
+      "title": "September Gurls",
+      "artist": "Big Star",
+      "album": "Radio City",
+      "duration": 200.5,
+      "trackNumber": 12,
+      "disc": 1,
+      "year": 1974,
+      "genre": "Rock",
+      "url": "/api/stream/%2Fmusic%2FBig%20Star%2FRadio%20City%2F12%20September%20Gurls.mp3",
+      "artwork": "/artwork/bbbb2222",
+      "addedAt": 1766000000000,
+      "lastPlayed": null,
+      "playCount": 0
+    },
+    {
+      "id": "/music/Big Star/#1 Record/01 Feel.flac",
+      "title": "Feel",
+      "artist": "Big Star",
+      "album": "#1 Record",
+      "duration": 200.5,
+      "trackNumber": 1,
+      "disc": 1,
+      "year": 1972,
+      "genre": "Rock",
+      "url": "/api/stream/%2Fmusic%2FBig%20Star%2F%231%20Record%2F01%20Feel.flac",
+      "artwork": "/artwork/aaaa1111",
+      "addedAt": 1766000000000,
+      "lastPlayed": null,
+      "playCount": 0
+    }
+  ],
+  "total": 2
+}

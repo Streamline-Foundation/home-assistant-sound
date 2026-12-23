@@ -1,0 +1,105 @@
+{
+  "track_id": "11111111-2222-3333-4444-555555555555",
+  "availability": "ready",
+  "probe": {
+    "duration_ms": 200500,
+    "sample_rate_hz": 44100,
+    "channels": 2,
+    "container": "flac",
+    "codec": "flac"
+  },
+  "metadata": {
+    "title": "Feel",
+    "artist": "Big Star",
+    "album": "#1 Record",
+    "track_number": 1,
+    "year": 1972,
+    "artwork_url": "http://sound.test:51823/api/sound/artwork/aaaa1111"
+  },
+  "streams": [
+    {
+      "id": "hls-hq",
+      "transport": "hls",
+      "quality": "high",
+      "mime": "application/vnd.apple.mpegurl",
+      "url": "http://sound.test:51823/api/hls/music/Big%20Star/%231%20Record/01%20Feel.flac/playlist.m3u8?apiKey=header.payload.signature",
+      "bitrate_kbps": 256,
+      "tunnel_safe": true,
+      "lan_only": false
+    },
+    {
+      "id": "http-lossless",
+      "transport": "http",
+      "quality": "lossless",
+      "mime": "audio/flac",
+      "url": "http://sound.test:51823/api/v1/tracks/11111111-2222-3333-4444-555555555555/stream?quality=lossless&token=header.payload.signature",
+      "bitrate_kbps": null,
+      "tunnel_safe": false,
+      "lan_only": false
+    },
+    {
+      "id": "http-high",
+      "transport": "http",
+      "quality": "high",
+      "mime": "audio/mpeg",
+      "url": "http://sound.test:51823/api/v1/tracks/11111111-2222-3333-4444-555555555555/stream?quality=high&token=header.payload.signature",
+      "bitrate_kbps": 320,
+      "tunnel_safe": true,
+      "lan_only": false
+    },
+    {
+      "id": "http-mobile",
+      "transport": "http",
+      "quality": "mobile",
+      "mime": "audio/mpeg",
+      "url": "http://sound.test:51823/api/stream/mobile/music/Big%20Star/%231%20Record/01%20Feel.flac?key=__CALLER_KEY__",
+      "bitrate_kbps": 320,
+      "tunnel_safe": true,
+      "lan_only": false,
+      "ready": false
+    },
+    {
+      "id": "http-low",
+      "transport": "http",
+      "quality": "low",
+      "mime": "audio/mpeg",
+      "url": "http://sound.test:51823/api/v1/tracks/11111111-2222-3333-4444-555555555555/stream?quality=low&token=header.payload.signature",
+      "bitrate_kbps": 128,
+      "tunnel_safe": true,
+      "lan_only": false
+    },
+    {
+      "id": "lan-lossless",
+      "transport": "http",
+      "quality": "lossless",
+      "mime": "audio/flac",
+      "url": "http://192.168.1.50:51823/api/stream/music/Big%20Star/%231%20Record/01%20Feel.flac?key=header.payload.signature",
+      "bitrate_kbps": null,
+      "tunnel_safe": true,
+      "lan_only": true
+    }
+  ],
+  "fallback_order": {
+    "web": [
+      "hls-hq",
+      "http-mobile",
+      "http-low"
+    ],
+    "native_cellular": [
+      "hls-hq",
+      "http-mobile",
+      "http-low"
+    ],
+    "native_wifi": [
+      "lan-lossless",
+      "lan-high",
+      "hls-hq",
+      "http-mobile",
+      "http-low"
+    ]
+  },
+  "resume": {
+    "mode": "time",
+    "supports_range": true
+  }
+}

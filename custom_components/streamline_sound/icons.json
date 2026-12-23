@@ -1,0 +1,33 @@
+{
+  "entity": {
+    "sensor": {
+      "tracks": {
+        "default": "mdi:music-note"
+      },
+      "albums": {
+        "default": "mdi:album"
+      },
+      "artists": {
+        "default": "mdi:account-music"
+      },
+      "library_size": {
+        "default": "mdi:harddisk"
+      },
+      "library_duration": {
+        "default": "mdi:timer-music"
+      },
+      "last_scan": {
+        "default": "mdi:folder-search"
+      },
+      "version": {
+        "default": "mdi:tag"
+      },
+      "started": {
+        "default": "mdi:restart"
+      },
+      "dlna": {
+        "default": "mdi:cast-audio"
+      }
+    }
+  }
+}
