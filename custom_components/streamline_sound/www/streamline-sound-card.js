@@ -151,6 +151,8 @@ export class Library {
     this.path = [];
     this.loading = false;
     this.error = "";
+    // The place whose opening failed (null for the top level), for `retry`.
+    this.failed = null;
     this._asked = 0;
   }
 
@@ -178,12 +180,20 @@ export class Library {
       if (asked !== this._asked) return false;
       if (!answer) throw new Error("");
       this.path = item ? [...this.path, answer] : [answer];
+      this.failed = null;
     } catch (err) {
       if (asked !== this._asked) return false;
+      // The place the reader was on stays as it is, so there is a way on.
       this.error = err?.message || "The library could not be opened.";
+      this.failed = item;
     }
     this.loading = false;
     return true;
+  }
+
+  /** Ask again for the place whose opening failed. */
+  retry() {
+    return this.open(this.failed);
   }
 
   /** Go back one place. Nothing is asked. */
@@ -193,6 +203,7 @@ export class Library {
     this.path = this.path.slice(0, -1);
     this.loading = false;
     this.error = "";
+    this.failed = null;
   }
 
   /** Forget everything, for when the player comes back after a change. */
@@ -201,6 +212,7 @@ export class Library {
     this.path = [];
     this.loading = false;
     this.error = "";
+    this.failed = null;
   }
 }
 
@@ -326,6 +338,9 @@ function refill(root, part, children) {
   }
 }
 
+// The parts of the card above the library, in the order they are shown.
+const PARTS = ["name", "notice", "now", "progress", "controls", "speaker"];
+
 const Base = globalThis.HTMLElement ?? class {};
 
 class StreamlineSoundCard extends Base {
@@ -418,39 +433,67 @@ class StreamlineSoundCard extends Base {
     if (!this._config || !this._hass) return;
     if (!this.shadowRoot) {
       this.attachShadow({ mode: "open" });
-      this._playerPart = h("div");
+      // Each part has its own place and is drawn again only when what it
+      // shows has changed. A speaker that reports every few seconds must
+      // not take an open menu or a list away from under somebody's hand.
+      this._parts = {};
+      const hosts = PARTS.map((name) => (this._parts[name] = { host: h("div"), shows: undefined }).host);
       this._libraryHost = h("div");
-      this.shadowRoot.append(h("style", {}, STYLE), h("ha-card", {}, this._playerPart, this._libraryHost));
+      this.shadowRoot.append(h("style", {}, STYLE), h("ha-card", {}, hosts, this._libraryHost));
     }
-    if (this.shadowRoot.querySelector('input[type="range"]:active')) {
-      // The volume is being dragged. Drawing now would take the slider away
-      // from under the finger; its own handler draws when it is let go.
-      this._stale = true;
-      return;
-    }
-    this._stale = false;
     const stateObj = this._hass.states[this._config.entity];
     const view = describe(stateObj);
     const wasUsable = this._view?.found && this._view.available;
     this._shown = stateObj;
     this._view = view;
-    const parts = [];
-    if (this._config.name) parts.push(h("h2", { class: "name" }, this._config.name));
-    this._progressRow = null;
-    if (!view.found) {
-      parts.push(h("p", { class: "notice", role: "alert" }, `Entity not found: ${this._config.entity}`));
-    } else if (!view.available) {
-      parts.push(h("p", { class: "notice" }, "The SOUND player is not available."));
-    } else {
-      parts.push(this._nowPlaying(view), this._progress(), this._controls(view), this._speaker(view));
-    }
-    refill(this.shadowRoot, this._playerPart, parts);
-    this._showProgress();
     const usable = view.found && view.available;
+    this._stale = false;
+    this._draw("name", this._config.name ?? "", () =>
+      this._config.name ? [h("h2", { class: "name" }, this._config.name)] : [],
+    );
+    this._draw("notice", usable ? "" : view.found ? "unavailable" : `missing ${this._config.entity}`, () => {
+      if (usable) return [];
+      return view.found
+        ? [h("p", { class: "notice" }, "The SOUND player is not available.")]
+        : [h("p", { class: "notice", role: "alert" }, `Entity not found: ${this._config.entity}`)];
+    });
+    this._draw(
+      "now",
+      usable ? JSON.stringify([view.title, view.byline, view.picture, view.queue, view.hasQueue]) : "",
+      () => (usable ? [this._nowPlaying(view)] : []),
+    );
+    this._draw("progress", usable ? "shown" : "", () => {
+      this._progressRow = null;
+      return usable ? [this._progress()] : [];
+    });
+    this._draw(
+      "controls",
+      usable
+        ? JSON.stringify([view.playing, view.busy, view.hasQueue, view.can, view.shuffle, view.repeat, view.muted, view.volume])
+        : "",
+      () => (usable ? [this._controls(view)] : []),
+    );
+    this._draw("speaker", usable ? JSON.stringify([view.speakers, view.speaker]) : "", () =>
+      usable ? [this._speaker(view)] : [],
+    );
+    this._showProgress();
     if (!usable) this._library.reset();
     // The library is drawn again only when it changes, or when the player
     // comes or goes: a new track must not move a list somebody is reading.
     if (usable !== wasUsable || !this._libraryHost.hasChildNodes()) this._renderLibrary();
+  }
+
+  _draw(name, shows, make) {
+    const part = this._parts[name];
+    if (part.shows === shows) return;
+    if (name === "controls" && this.shadowRoot.querySelector('input[type="range"]:active')) {
+      // The volume is being dragged. Drawing now would take the slider away
+      // from under the finger; its own handler draws when it is let go.
+      this._stale = true;
+      return;
+    }
+    part.shows = shows;
+    refill(this.shadowRoot, part.host, make());
   }
 
   _renderLibrary() {
@@ -505,15 +548,18 @@ class StreamlineSoundCard extends Base {
   }
 
   _controls(view) {
-    const toggle = view.playing
-      ? view.can.pause
+    // While a speaker is getting a track ready there is nothing to pause,
+    // but there must be a way to call it off.
+    const toggle =
+      view.playing && view.can.pause
         ? iconButton("pause", "Pause", () => this._act("media_pause"), { class: "main", "data-key": "toggle" })
-        : iconButton("stop", "Stop", () => this._act("media_stop"), { class: "main", "data-key": "toggle" })
-      : iconButton("play", "Play", () => this._act("media_play"), {
-          class: "main",
-          "data-key": "toggle",
-          disabled: !view.hasQueue || view.busy,
-        });
+        : view.playing || view.busy
+          ? iconButton("stop", "Stop", () => this._act("media_stop"), { class: "main", "data-key": "toggle" })
+          : iconButton("play", "Play", () => this._act("media_play"), {
+              class: "main",
+              "data-key": "toggle",
+              disabled: !view.hasQueue,
+            });
     const row = [
       iconButton("previous", "Previous track", () => this._act("media_previous_track"), {
         "data-key": "previous",
@@ -578,8 +624,11 @@ class StreamlineSoundCard extends Base {
   }
 
   _speaker(view) {
-    const options = view.speakers.map((name) => h("option", { value: name, selected: name === view.speaker }, name));
-    if (!view.speaker) {
+    // A speaker that is not in the list is not shown as chosen: a menu
+    // with no option marked shows its first one, which would be a lie.
+    const chosen = view.speakers.includes(view.speaker) ? view.speaker : "";
+    const options = view.speakers.map((name) => h("option", { value: name, selected: name === chosen }, name));
+    if (!chosen) {
       options.unshift(
         h("option", { value: "", selected: true, disabled: true }, view.speakers.length ? "Pick a speaker" : "No speaker found"),
       );
@@ -634,9 +683,14 @@ class StreamlineSoundCard extends Base {
           : null,
       ),
     );
-    if (library.error) part.append(h("p", { class: "error", role: "alert" }, library.error));
-    else if (library.loading && !here) part.append(h("p", { class: "notice" }, "Loading…"));
-    if (here && !library.error) {
+    if (library.error) {
+      part.append(
+        h("p", { class: "error", role: "alert" }, library.error),
+        h("button", { type: "button", class: "text", "data-key": "retry", onclick: () => this._retry() }, "Try again"),
+      );
+    } else if (library.loading && !here) part.append(h("p", { class: "notice" }, "Loading…"));
+    if (here) {
+      // Also under an error: the place the reader was on stays usable.
       const children = here.children ?? [];
       if (!children.length) part.append(h("p", { class: "notice" }, "Nothing here."));
       part.append(h("ul", { "aria-busy": String(library.loading) }, children.map((item) => this._item(item, here))));
@@ -646,7 +700,8 @@ class StreamlineSoundCard extends Base {
 
   _item(item, parent) {
     const thumb = item.thumbnail
-      ? h("img", { src: item.thumbnail, alt: "", loading: "lazy" })
+      ? // Lazy first: an address set before it may be fetched at once.
+        h("img", { loading: "lazy", alt: "", src: item.thumbnail })
       : h("span", { class: "thumb" }, icon(item.can_expand ? "folder" : "note"));
     const open = h(
       "button",
@@ -681,6 +736,12 @@ class StreamlineSoundCard extends Base {
     // Show that the place is loading, but not from inside a drawing of the
     // library that is still going on (the first look at the top level).
     if (item) this._renderLibrary();
+    if (await done) this._renderLibrary();
+  }
+
+  async _retry() {
+    const done = this._library.retry();
+    this._renderLibrary();
     if (await done) this._renderLibrary();
   }
 

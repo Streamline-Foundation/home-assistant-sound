@@ -25,6 +25,13 @@ it and report what they play from then on. Some play it inside the call
 itself: Home Assistant's Apple TV integration streams the file to the
 device over AirPlay and returns when the track is over. For those the end
 of the call is the end of the track.
+
+Commands may come while an earlier one is still waiting on a speaker. They
+are taken one at a time, and the last one wins: an earlier command that
+finds a later one has come gives way before it sends anything. A play call
+that is still running when the speaker is to stop, or to be given another
+track, is told to stop, and cancelled if it does not, so the player never
+loses its hold on a speaker it started.
 """
 
 import asyncio
@@ -61,6 +68,7 @@ from homeassistant.components.media_player import (
     MediaType,
     RepeatMode,
 )
+from homeassistant.config_entries import SIGNAL_CONFIG_ENTRY_CHANGED, ConfigEntryChange
 from homeassistant.const import (
     ATTR_ENTITY_ID,
     ATTR_SUPPORTED_FEATURES,
@@ -86,6 +94,7 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_component import async_update_entity
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.event import (
@@ -192,13 +201,28 @@ class _Session:
     ours_seen: bool = False
     # The length the speaker reports, for a track SOUND gave no length for.
     reported_duration: float | None = None
-    # The play call, while the speaker has not returned from it, and when
-    # it was made.
+    # The play call, while the speaker has not returned from it.
     call: asyncio.Task[None] | None = None
-    called_at: datetime | None = None
     # Set once the speaker has taken the track: its call returned, it
     # reported playing, or it was given long enough.
     taken: asyncio.Future[None] | None = None
+    # Whether the play call is running: from just before it is made until
+    # the speaker returns from it.
+    calling: bool = False
+    # Whether the speaker reported playing while its call was still running.
+    played_in_call: bool = False
+    # How long a call ran after the track was taken, for a speaker that
+    # reported nothing during it and has reported nothing since.
+    silent_call: float = 0.0
+    # When its call returned while it still reported playing.
+    returned_at: datetime | None = None
+    # Whether the pause it reports is one this player asked for.
+    paused_by_us: bool = False
+
+    @property
+    def inside_call(self) -> bool:
+        """Whether the speaker has taken the track and is still inside its play call."""
+        return self.sent_at is not None and self.calling
 
     def stop_clock(self, now: datetime) -> None:
         """Stop counting played time."""
@@ -260,6 +284,16 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
         self._names: dict[str, str] = {}
         self._unsub_speaker: CALLBACK_TYPE | None = None
         self._unsub_timer: CALLBACK_TYPE | None = None
+        # Counts the commands that decide what a speaker is to do. A command
+        # that finds the count moved on has been overtaken.
+        self._command = 0
+        # Lets one command at a time free a speaker and send it a track.
+        self._gate = asyncio.Lock()
+        # The track whose play call is still running on each speaker,
+        # whether or not that track is still the one being followed.
+        self._calls: dict[str, _Session] = {}
+        # Speakers seen to play a track inside the play call.
+        self._inside: set[str] = set()
 
     # Life cycle.
 
@@ -286,14 +320,26 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
             self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, _speakers_changed)
         )
 
-        async def _options_changed(_hass: HomeAssistant, _entry: SoundConfigEntry) -> None:
-            self.async_write_ha_state()
+        @callback
+        def _entry_changed(_change: ConfigEntryChange, entry: SoundConfigEntry) -> None:
+            # The speakers on offer are an option. Not an update listener:
+            # Home Assistant takes one of those for a wish to do the reload
+            # after a reconfigure ourselves, and says so in the log.
+            if entry.entry_id == self._entry.entry_id:
+                self.async_write_ha_state()
 
-        self.async_on_remove(self._entry.add_update_listener(_options_changed))
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, SIGNAL_CONFIG_ENTRY_CHANGED, _entry_changed)
+        )
 
     @override
     async def async_will_remove_from_hass(self) -> None:
-        """Stop following the speaker. What it plays is left alone."""
+        """Stop following the speaker.
+
+        What an ordinary speaker plays is left alone. A play call that is
+        still running belongs to the config entry and ends with it, which
+        stops a speaker that plays inside its call.
+        """
         await super().async_will_remove_from_hass()
         self._cancel_timer()
         if self._unsub_speaker is not None:
@@ -328,15 +374,27 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
             for name, entity_id in found
         }
 
+    def _chosen(self) -> str | None:
+        """Return the chosen speaker, as long as it is on offer.
+
+        A speaker that was chosen and has since been left out under
+        Configure, or is gone, is remembered but not played on.
+        """
+        if self._speaker and self._speaker in self._speakers().values():
+            return self._speaker
+        return None
+
     def _speaker_state(self) -> State | None:
         """Return the state of the chosen speaker."""
-        return self.hass.states.get(self._speaker) if self._speaker else None
+        chosen = self._chosen()
+        return self.hass.states.get(chosen) if chosen else None
 
     def _speaker_features(self) -> int:
         """Return what the chosen speaker can do."""
-        if not self._speaker:
+        chosen = self._chosen()
+        if not chosen:
             return 0
-        return _features(self.hass, er.async_get(self.hass), self._speaker)
+        return _features(self.hass, er.async_get(self.hass), chosen)
 
     def _follow_speaker(self) -> None:
         """Listen to the chosen speaker, and to no other."""
@@ -370,13 +428,36 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
         if value == MediaPlayerState.PLAYING:
             if session.playing_since is None:
                 session.playing_since = now
+            if session.calling:
+                session.played_in_call = True
             if session.taken is not None and not session.taken.done():
                 # Playing, though its call has not returned: it plays inside it.
                 session.taken.set_result(None)
             return
         session.stop_clock(now)
+        if (
+            session.returned_at is not None
+            and session.sent_at is not None
+            and now - session.returned_at < SETTLE_TIME
+            and not session.paused_by_us
+            and value not in _AWAY
+            and value != MediaPlayerState.BUFFERING
+        ):
+            # Its call returned a moment ago while it still said "playing",
+            # and now it does not: the call was the track, and the report
+            # of its end came a little late.
+            session.played = max(
+                session.played, (session.returned_at - session.sent_at).total_seconds()
+            )
+            session.returned_at = None
+            self._track_stopped(session, now)
+            return
         if value in _ACTIVE or value in _AWAY:
             # Paused, loading, or out of reach: wait.
+            return
+        if session.inside_call:
+            # Still inside its play call. The end of the call says when the
+            # track is over, whatever the speaker reports meanwhile.
             return
         if session.sent_at is None or now - session.sent_at < SETTLE_TIME:
             # Speakers pass through "idle" on the way to a new track. The
@@ -409,7 +490,9 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
         length = session.track.duration or session.reported_duration
         if length is None:
             return session.played >= UNKNOWN_LENGTH_PLAYED
-        return session.played >= length - END_TOLERANCE
+        # At least half of it, so a track shorter than the tolerance does
+        # not count as played when nothing of it was.
+        return session.played >= max(length - END_TOLERANCE, length / 2)
 
     def _track_stopped(self, session: _Session, now: datetime) -> None:
         """The speaker has nothing playing any more: go on, or end the session."""
@@ -461,7 +544,7 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
         session = self._session
         if session is None or session.sent_at is None:
             return
-        if session.call is not None and not session.call.done():
+        if session.calling:
             # Still inside its play call: it is playing. The call's end says when it is over.
             return
         state = self.hass.states.get(session.speaker)
@@ -474,6 +557,12 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
             state = self.hass.states.get(session.speaker)
         if state is not None and (state.state in _ACTIVE or state.state in _AWAY):
             return
+        if session.silent_call:
+            # It said nothing during a long call and has said nothing since:
+            # it played inside that call without a word.
+            session.played = max(session.played, session.silent_call)
+            if self._finished(session):
+                self._inside.add(session.speaker)
         self._track_stopped(session, dt_util.utcnow())
         self.async_write_ha_state()
 
@@ -508,62 +597,84 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
             unsub()
             waited.remove_done_callback(_settle)
 
-    async def _async_free(self, speaker: str) -> None:
-        """Have a speaker that is still inside its last play call leave it.
+    def _new_command(self) -> int:
+        """Count a command that decides what a speaker is to do, and return its number."""
+        self._cancel_timer()
+        self._command += 1
+        return self._command
 
-        Such a speaker takes one track at a time, so the track it is on is
-        stopped before another is sent.
+    async def _async_release(self, speaker: str, *, stop: bool) -> None:
+        """Take a speaker off the track it has from us.
+
+        `stop` says whether it is to fall silent, or is about to be sent
+        another track. Either way a play call still running there is ended
+        first. A speaker that plays inside its call takes one track at a
+        time. And a speaker that is still opening a track does not hear a
+        stop: its call is cancelled, which reaches the speaker's own
+        clean-up, so the track does not start after all.
         """
-        previous = self._session
-        call = previous.call if previous is not None else None
-        if previous is None or call is None or call.done() or previous.speaker != speaker:
+        held = self._calls.get(speaker)
+        call = held.call if held is not None else None
+        if held is None or call is None or call.done():
+            if stop:
+                await self._async_quiet(speaker)
             return
-        # Ended first, so the end of that call starts nothing.
-        self._end_session()
+        opening = held.sent_at is None
         await self._async_quiet(speaker)
         await self._async_wait(call, STOP_WAIT)
+        if not call.done():
+            call.cancel()
+            await self._async_wait(call, STOP_WAIT)
+        elif stop and opening:
+            # The speaker had not taken the track yet when it was told to
+            # stop, and its call ended by itself since: it may have started
+            # the track only after the stop.
+            await self._async_quiet(speaker)
 
     async def _async_start(self, index: int) -> None:
         """Have the speaker play the track at a place in the queue."""
         speaker = self._require_speaker()
         track = self._queue[index]
-        self._cancel_timer()
-        await self._async_free(speaker)
-        session = _Session(
-            track=track,
-            speaker=speaker,
-            taken=self.hass.loop.create_future(),
-            called_at=dt_util.utcnow(),
-        )
-        self._session = session
+        # Taken at once, before anything is waited for: a command that comes
+        # while this one waits counts from here, and the last one wins.
+        command = self._new_command()
         self._index = index
+        session = _Session(track=track, speaker=speaker)
+        self._session = session
         self.async_write_ha_state()
-        # No `extra`: the speaker gets what the media browser gives it. The
-        # call runs on its own, because some speakers return from it only
-        # when the track is over.
-        call = self._entry.async_create_background_task(
-            self.hass,
-            self._async_tell(
-                speaker,
-                SERVICE_PLAY_MEDIA,
-                **{
-                    ATTR_MEDIA_CONTENT_ID: address_of(
-                        self._entry.entry_id, "track", track.track_id
-                    ),
-                    ATTR_MEDIA_CONTENT_TYPE: MediaType.MUSIC,
-                },
-            ),
-            name=f"{DOMAIN} play on {speaker}",
-            eager_start=True,
-        )
-        session.call = call
-        call.add_done_callback(partial(self._call_ended, session))
-        if session.taken is not None:
-            await self._async_wait(session.taken, SEND_WAIT)
-            if not session.taken.done():
-                # Neither returned nor playing after all that time: it is
-                # taken to be playing inside the call.
-                session.taken.set_result(None)
+        async with self._gate:
+            await self._async_release(speaker, stop=False)
+            if command != self._command:
+                # Overtaken while it waited: the later command decides.
+                return
+            session.taken = taken = self.hass.loop.create_future()
+            session.calling = True
+            self._calls[speaker] = session
+            # No `extra`: the speaker gets what the media browser gives it.
+            # The call runs on its own, because some speakers return from
+            # it only when the track is over.
+            call = self._entry.async_create_background_task(
+                self.hass,
+                self._async_tell(
+                    speaker,
+                    SERVICE_PLAY_MEDIA,
+                    **{
+                        ATTR_MEDIA_CONTENT_ID: address_of(
+                            self._entry.entry_id, "track", track.track_id
+                        ),
+                        ATTR_MEDIA_CONTENT_TYPE: MediaType.MUSIC,
+                    },
+                ),
+                name=f"{DOMAIN} play on {speaker}",
+                eager_start=True,
+            )
+            session.call = call
+            call.add_done_callback(partial(self._call_ended, session))
+        await self._async_wait(taken, SEND_WAIT)
+        if not taken.done():
+            # Neither returned nor playing after all that time: it is taken
+            # to be playing inside the call.
+            taken.set_result(None)
         if call.done() and not call.cancelled() and (err := call.exception()) is not None:
             if self._session is session:
                 self._end_session()
@@ -576,21 +687,28 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
                 translation_placeholders={"speaker": self._name_of(speaker), "error": str(err)},
             ) from err
         if self._session is not session:
-            # Another track was asked for while this one was being sent.
+            # Another command came while this track was being sent.
             return
-        now = dt_util.utcnow()
+        self._taken(session, dt_util.utcnow())
+        self.async_write_ha_state()
+
+    def _taken(self, session: _Session, now: datetime) -> None:
+        """The speaker has the track: count what it plays from here."""
+        self._cancel_timer()
         session.sent_at = now
         session.played = 0.0
-        state = self.hass.states.get(speaker)
+        state = self.hass.states.get(session.speaker)
         playing = state is not None and state.state == MediaPlayerState.PLAYING
         session.playing_since = now if playing else None
         self._unsub_timer = async_call_later(self.hass, START_TIMEOUT, self._async_check_started)
-        self.async_write_ha_state()
 
     @callback
     def _call_ended(self, session: _Session, call: asyncio.Task[None]) -> None:
         """The speaker returned from the play call."""
-        session.call = None
+        speaker = session.speaker
+        if self._calls.get(speaker) is session:
+            del self._calls[speaker]
+        session.calling = False
         failed = None if call.cancelled() else call.exception()
         taken = session.taken
         if taken is not None and not taken.done():
@@ -598,31 +716,62 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
             # `_async_start` is waiting, and goes on from here.
             taken.set_result(None)
             return
-        if call.cancelled() or self._session is not session or session.sent_at is None:
+        if call.cancelled() or session.sent_at is None:
+            return
+        now = dt_util.utcnow()
+        if (
+            failed is None
+            and session.played_in_call
+            and session.position(now) >= SEND_WAIT.total_seconds()
+        ):
+            # It reported playing for longer than any speaker takes to
+            # accept a track, all of it inside the call. Remembered, whether
+            # or not this track is still the one being followed.
+            self._inside.add(speaker)
+        if self._session is not session:
             return
         if failed is not None:
-            _LOGGER.warning("%s stopped playing: %s", self._name_of(session.speaker), failed)
+            _LOGGER.warning("%s stopped playing: %s", self._name_of(speaker), failed)
             self._end_session()
             self.async_write_ha_state()
             return
-        now = dt_util.utcnow()
-        if session.called_at is None or now - session.called_at < SEND_WAIT:
-            # It reported playing a moment before its call returned: the
-            # usual way after all. Its reports say when the track is over.
+        state = self.hass.states.get(speaker)
+        still_playing = state is not None and state.state in (
+            MediaPlayerState.PLAYING,
+            MediaPlayerState.BUFFERING,
+        )
+        if speaker in self._inside or (session.played_in_call and not still_playing):
+            # A speaker known to play inside its call, or one that reported
+            # playing while the call ran and is done now that it has
+            # returned. The call ended with the track, or with whatever
+            # stopped it.
+            session.stop_clock(now)
+            # It was busy with the track for as long as the call took,
+            # whatever it reported meanwhile.
+            session.played = max(session.played, (now - session.sent_at).total_seconds())
+            self._track_stopped(session, now)
+            self.async_write_ha_state()
             return
-        # The call outlasted any ordinary one: this speaker played inside
-        # it, and the call ended with the track, or with whatever stopped it.
-        session.stop_clock(now)
-        # A speaker that reports nothing while it plays was still busy with
-        # the track for as long as the call took.
-        session.played = max(session.played, (now - session.sent_at).total_seconds())
-        self._track_stopped(session, now)
+        if session.played_in_call:
+            # It reported playing before its call returned and still does:
+            # the usual way, however long the call took. Its reports say
+            # when the track is over. Should it stop playing within moments,
+            # the call was the track after all (see `_follow`).
+            session.returned_at = now
+            return
+        # No playing reported during the call, so the track was taken only
+        # because the wait ran out: a long call. An ordinary
+        # speaker that was slow to take the track starts playing now, and
+        # is followed from here. One that plays inside its call without a
+        # word stays silent: the check that follows counts the call.
+        session.silent_call = (now - session.sent_at).total_seconds()
+        self._taken(session, now)
         self.async_write_ha_state()
 
     def _require_speaker(self) -> str:
-        """Return the speaker to play on. With only one in the house, that one."""
-        if self._speaker:
-            return self._speaker
+        """Return the speaker to play on. With only one on offer, that one."""
+        if (chosen := self._chosen()) is not None:
+            return chosen
         speakers = list(self._speakers().values())
         if len(speakers) != 1:
             raise ServiceValidationError(translation_domain=DOMAIN, translation_key="no_speaker")
@@ -656,7 +805,13 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
     @override
     def supported_features(self) -> MediaPlayerEntityFeature:
         """Return what the player can do: its own part, and the speaker's."""
-        return _ALWAYS | (MediaPlayerEntityFeature(self._speaker_features()) & _FROM_SPEAKER)
+        features = _ALWAYS | (MediaPlayerEntityFeature(self._speaker_features()) & _FROM_SPEAKER)
+        session = self._session
+        if self._chosen() in self._inside or (session is not None and session.inside_call):
+            # A speaker that plays inside its call cannot pause: a pause
+            # there ends the call, and with it the track.
+            features &= ~MediaPlayerEntityFeature.PAUSE
+        return features
 
     @property
     @override
@@ -668,13 +823,17 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
     @property
     @override
     def source(self) -> str | None:
-        """Return the chosen speaker."""
+        """Return the chosen speaker, by its name in the list of sources.
+
+        None while the speaker is not on offer: a name that is not in the
+        list would leave every picker showing a speaker that is not it.
+        """
         if not self._speaker:
             return None
         for name, entity_id in self._speakers().items():
             if entity_id == self._speaker:
                 return name
-        return self._name_of(self._speaker)
+        return None
 
     @property
     @override
@@ -828,14 +987,18 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
         if speaker == self._speaker:
             return
         session, previous = self._session, self._speaker
+        command = self._new_command()
         self._end_session()
         self._speaker = speaker
         self._follow_speaker()
         self.async_write_ha_state()
-        if session is None or self._index is None:
-            return
         if previous:
-            await self._async_quiet(previous)
+            # The old speaker lets go of what it has from us: a track that
+            # is playing, and one it is still opening.
+            async with self._gate:
+                await self._async_release(previous, stop=session is not None)
+        if session is None or self._index is None or command != self._command:
+            return
         await self._async_start(self._index)
 
     async def _async_quiet(self, speaker: str) -> None:
@@ -849,8 +1012,8 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
             return
         try:
             await self._async_tell(speaker, service)
-        except HomeAssistantError as err:
-            _LOGGER.debug("Could not stop %s: %s", speaker, err)
+        except Exception as err:  # the speaker's own failure must not stop the queue
+            _LOGGER.warning("Could not stop %s: %s", self._name_of(speaker), err)
 
     @override
     async def async_play_media(
@@ -864,7 +1027,8 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="not_in_library"
             )
-        _entry_id, kind, args = place
+        entry_id, kind, args = place
+        self._refuse_another_server(entry_id, ServiceValidationError)
         try:
             tracks = await self._library.tracks(kind, args)
         except SoundAuthError as err:
@@ -929,6 +1093,7 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
         if session is not None:
             state = self.hass.states.get(session.speaker)
             if state is not None and state.state == MediaPlayerState.PAUSED:
+                session.paused_by_us = False
                 await self._async_tell(session.speaker, SERVICE_MEDIA_PLAY)
             return
         index = self._index
@@ -940,20 +1105,35 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
 
     @override
     async def async_media_pause(self) -> None:
-        """Pause the speaker."""
-        if self._session is not None:
-            await self._async_tell(self._session.speaker, SERVICE_MEDIA_PAUSE)
+        """Pause the speaker.
+
+        A speaker that plays inside its call cannot pause: a pause there
+        ends the call. It is stopped instead, with the place in the queue
+        kept, and Play starts the track again from its beginning.
+        """
+        session = self._session
+        if session is None:
+            return
+        if session.inside_call or session.speaker in self._inside:
+            await self.async_media_stop()
+            return
+        session.paused_by_us = True
+        await self._async_tell(session.speaker, SERVICE_MEDIA_PAUSE)
 
     @override
     async def async_media_stop(self) -> None:
         """Stop the speaker. The queue and the place in it are kept."""
         session = self._session
-        if session is None:
-            return
+        speaker = session.speaker if session is not None else self._speaker
+        self._new_command()
         # End the session first, so the speaker going idle starts nothing.
         self._end_session()
         self.async_write_ha_state()
-        await self._async_quiet(session.speaker)
+        if speaker is None or (session is None and speaker not in self._calls):
+            # Nothing of ours is there to stop.
+            return
+        async with self._gate:
+            await self._async_release(speaker, stop=True)
 
     @override
     async def async_media_next_track(self) -> None:
@@ -1019,14 +1199,10 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
     @override
     async def async_clear_playlist(self) -> None:
         """Empty the queue, and stop what is playing from it."""
-        session = self._session
-        self._end_session()
         self._queue = []
         self._unshuffled = []
         self._index = None
-        self.async_write_ha_state()
-        if session is not None:
-            await self._async_quiet(session.speaker)
+        await self.async_media_stop()
 
     @override
     async def async_set_shuffle(self, shuffle: bool) -> None:
@@ -1034,12 +1210,13 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
         self._shuffle = shuffle
         current = self._current()
         if current is not None:
-            if shuffle:
-                rest = [track for track in self._queue if track is not current]
+            if shuffle and self._index is not None:
+                # By place, not by track: the same track may be queued twice.
+                rest = self._queue[: self._index] + self._queue[self._index + 1 :]
                 _shuffle(rest)
                 self._queue = [current, *rest]
                 self._index = 0
-            else:
+            elif not shuffle:
                 self._queue = list(self._unshuffled)
                 self._index = next(
                     (place for place, track in enumerate(self._queue) if track is current), 0
@@ -1065,7 +1242,8 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
         place = split_media_id(media_content_id) if media_content_id else ("", "", [])
         if place is None:
             raise BrowseError(translation_domain=DOMAIN, translation_key="unknown_item")
-        _entry_id, kind, args = place
+        entry_id, kind, args = place
+        self._refuse_another_server(entry_id, BrowseError)
         if not kind:
             return self._library.menu(self._entry.title, root=False)
         try:
@@ -1084,6 +1262,17 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
         if found is None:
             raise BrowseError(translation_domain=DOMAIN, translation_key="unknown_item")
         return found
+
+    def _refuse_another_server(self, entry_id: str, error: type[HomeAssistantError]) -> None:
+        """Refuse a place in the library of another SOUND server that is set up.
+
+        This player would ask its own server for it. An address whose server
+        is gone, as in an old automation, is taken to mean this one.
+        """
+        if entry_id and entry_id != self._entry.entry_id:
+            others = self.hass.config_entries.async_loaded_entries(DOMAIN)
+            if any(other.entry_id == entry_id for other in others):
+                raise error(translation_domain=DOMAIN, translation_key="another_server")
 
     def _cover_address(self, artwork_hash: str | None) -> str | None:
         """Return an address on Home Assistant for a cover.

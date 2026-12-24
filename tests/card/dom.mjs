@@ -14,6 +14,9 @@ export class FakeNode {
     this.dataset = {};
     this.style = {};
     this.text = "";
+    // How often the content of this node was replaced: a node that was not
+    // touched keeps an open menu open and a list where it was scrolled to.
+    this.replaced = 0;
     // Properties the card sets directly when an element has them.
     this.className = "";
     this.title = "";
@@ -35,6 +38,7 @@ export class FakeNode {
   }
 
   replaceChildren(...nodes) {
+    this.replaced += 1;
     for (const child of this.children) child.parent = null;
     this.children = [];
     this.append(...nodes);
@@ -111,6 +115,15 @@ class FakeElement extends FakeNode {
     this.shadowRoot.activeElement = null;
     return this.shadowRoot;
   }
+}
+
+/**
+ * The option a browser shows in a select: the one marked as selected, or
+ * else the first one that is not disabled, whether or not it was picked.
+ */
+export function shownOption(select) {
+  const options = select.children.filter((node) => node.tagName === "OPTION");
+  return options.find((option) => option.selected) ?? options.find((option) => !option.disabled) ?? null;
 }
 
 /** Put the fake page in place, and return what a test needs from it. */

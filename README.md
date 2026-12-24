@@ -97,8 +97,9 @@ name: Music        # optional
 library: true      # optional, false leaves the library off
 ```
 
-After an update of the integration, reload the page in your browser (in the
-app: close and open it) to get the new card.
+After an update of the integration, restart Home Assistant when the
+Marketplace asks for it, then reload the page in your browser (in the app:
+close and open it) to get the new card.
 
 ### Media browser
 
@@ -130,7 +131,9 @@ data:
 
 [![Open your Home Assistant instance and open a repository in the Marketplace.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=Streamline-Foundation&repository=home-assistant-sound&category=integration)
 
-Open the link, add the repository, and install **Streamline SOUND**.
+Open the link, add the repository, and install **Streamline SOUND**. An
+update needs a restart of Home Assistant, and so does an install over a copy
+that is already running; the Marketplace says so and offers the button.
 
 ### By hand
 
@@ -197,10 +200,13 @@ yet.
 **What the card can reach.** Only Home Assistant. The card is one file that
 opens no connection of its own: it calls actions on the player and asks
 Home Assistant for the library, over the connection the dashboard already
-has. No key and no play address ever reaches it. The covers it shows, and
-the covers in the player's media browser, are fetched by Home Assistant, so
-they also show in the app away from home. (The covers under **Media** are
-still loaded straight from the server.)
+has. It never asks for the key or for a play address, and reads neither.
+The key is not anywhere in the browser. Like every card, it is handed the
+states of the whole house, and the state of a speaker that is playing holds
+the address it plays (see above); the card does not look at it. The covers
+it shows, and the covers in the player's media browser, are fetched by Home
+Assistant, so they also show in the app away from home. (The covers under
+**Media** are still loaded straight from the server.)
 
 ## What it asks of your server
 
@@ -217,6 +223,11 @@ the speaker's integration to get the play address. The first look at the
 card's library costs SOUND nothing: Home Assistant answers the top level by
 itself. The card does not search, and nothing here opens SOUND's player
 socket.
+
+Covers are extra requests: one for each cover the card shows, up to 200 on a
+page of albums, fetched from SOUND by Home Assistant as the list is scrolled
+into view, and one for the cover of each track as it starts. SOUND serves
+covers without a key.
 
 ## Limits
 
@@ -235,12 +246,26 @@ socket.
   Apple TV integration does (read in its code, not tried). For those, the
   end of that request counts as the end of the track, and the track that is
   playing is stopped before another is sent, so skipping takes a moment.
+- **No pause on those speakers.** A pause there ends the request, and with
+  it the track, so the player does not offer one while such a speaker
+  plays: the card shows Stop. A pause that comes anyway, from a voice
+  assistant or an automation, stops the track and keeps the place; Play
+  starts the track again from its beginning. A pause pressed on the
+  speaker itself in a track's last seconds is taken for its end.
 - **Somebody else on the speaker.** When something else starts playing on
   the chosen speaker, the player lets go of it. It can tell only when the
-  speaker names what it plays.
-- **A restart of Home Assistant forgets the queue.** The speaker goes on
-  with the track it has, and stops after it. The chosen speaker is
+  speaker names what it plays. With a speaker that does not (Roku and Apple
+  TV do not), the player goes on believing its track is playing, and may
+  send its next track when the other programme ends. Stop on the card
+  before using the speaker for something else.
+- **A restart of Home Assistant forgets the queue.** An ordinary speaker
+  goes on with the track it has, and stops after it. A speaker that plays
+  inside the request stops at once, also when the SOUND server's entry is
+  reloaded, as it is when you change its key. The chosen speaker is
   remembered.
+- **Commands are taken one at a time.** Pressed quickly one after the
+  other, the last one wins. Calling off a track that a speaker is still
+  getting ready can take a few seconds.
 - **Moving to another speaker starts the track again** from its beginning.
 - **From the media browser, one track at a time.** Album play, the queue,
   shuffle and repeat are the player's.

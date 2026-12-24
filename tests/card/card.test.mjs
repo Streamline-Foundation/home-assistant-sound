@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { installPage } from "./dom.mjs";
+import { installPage, shownOption } from "./dom.mjs";
 
 const page = installPage();
 const file = new URL("../../custom_components/streamline_sound/www/streamline-sound-card.js", import.meta.url);
@@ -152,11 +152,51 @@ test("a change elsewhere in the house draws nothing", async () => {
   const hass = makeHass(playerState());
   const element = makeCard(hass);
   await settle();
-  const drawn = byKey(element, "speaker");
+  const drawn = byKey(element, "toggle");
   element.hass = { ...hass, states: { ...hass.states, "light.kitchen": { state: "on" } } };
-  assert.equal(byKey(element, "speaker"), drawn);
+  assert.equal(byKey(element, "toggle"), drawn);
   element.hass = { ...hass, states: { [PLAYER]: playerState("playing") } };
-  assert.notEqual(byKey(element, "speaker"), drawn);
+  assert.notEqual(byKey(element, "toggle"), drawn);
+});
+
+test("a change elsewhere in the house costs one look at the player's state", async () => {
+  // Home Assistant hands every card a new object many times a second. All
+  // the card does with one that leaves the player as it was is look once.
+  const stateObj = playerState("playing", { queue_size: 1, queue_position: 1 });
+  const hass = makeHass(stateObj);
+  const element = makeCard(hass);
+  await settle();
+  let looks = 0;
+  const states = {
+    get [PLAYER]() {
+      looks += 1;
+      return stateObj;
+    },
+  };
+  for (let round = 0; round < 50; round += 1) element.hass = { ...hass, states };
+  assert.equal(looks, 50);
+});
+
+test("the speaker menu is left alone while the speaker reports", async () => {
+  // A polled speaker writes a new state every few seconds: its position,
+  // its volume. A menu that is drawn again closes under the hand.
+  const base = { queue_size: 2, queue_position: 1, source: "Kitchen", volume_level: 0.4, media_duration: 200 };
+  const hass = makeHass(playerState("playing", { ...base, media_position: 10 }));
+  const element = makeCard(hass);
+  await settle();
+  const menu = byKey(element, "speaker");
+  const place = menu.parent.parent;
+  const before = place.replaced;
+  for (let round = 0; round < 20; round += 1) {
+    const changed = { ...base, media_position: 10 + round * 10, volume_level: 0.4 + round / 100, media_title: `Track ${round}` };
+    element.hass = { ...hass, states: { [PLAYER]: playerState(round % 2 ? "playing" : "paused", changed) } };
+  }
+  assert.equal(byKey(element, "speaker"), menu);
+  assert.equal(place.replaced, before);
+  assert.match(text(element), /Track 19/);
+  // It is drawn again when the speakers themselves change.
+  element.hass = { ...hass, states: { [PLAYER]: playerState("playing", { ...base, source_list: ["Kitchen"] }) } };
+  assert.notEqual(byKey(element, "speaker"), menu);
 });
 
 test("a place is asked for when it is opened, and going back asks nothing", async () => {
@@ -201,6 +241,54 @@ test("without a key the card says that browsing needs one", async () => {
   element.hass = { ...hass, states: { [PLAYER]: playerState("idle", { volume_level: 0.2 }) } };
   await settle();
   assert.equal(hass.messages.length, 1);
+});
+
+test("a failed open at the top can be tried again", async () => {
+  const answers = { "": new Error("SOUND could not be browsed: no answer in time") };
+  const hass = makeHass(playerState(), answers);
+  const element = makeCard(hass);
+  await settle();
+  assert.match(text(element), /no answer in time/);
+  assert.equal(hass.messages.length, 1);
+  // SOUND is back. Without a way to ask again the card would be stuck here.
+  delete answers[""];
+  byKey(element, "retry").fire("click");
+  await settle();
+  assert.deepEqual(hass.messages[1], { type: "media_player/browse_media", entity_id: PLAYER });
+  assert.match(text(element), /Albums/);
+  assert.doesNotMatch(text(element), /no answer in time/);
+  assert.equal(byKey(element, "retry"), undefined);
+});
+
+test("a failed open further down leaves the list, the way back and another try", async () => {
+  const albums = { title: "Albums", can_expand: true, children: [ALBUM] };
+  const answers = {
+    "media-source://streamline_sound/e1/albums/1": albums,
+    [ALBUM.media_content_id]: new Error("SOUND could not be browsed: not found"),
+  };
+  const hass = makeHass(playerState(), answers);
+  const element = makeCard(hass);
+  await settle();
+  byKey(element, "open media-source://streamline_sound/e1/albums/1").fire("click");
+  await settle();
+  byKey(element, `open ${ALBUM.media_content_id}`).fire("click");
+  await settle();
+  assert.match(text(element), /not found/);
+  // Still on the list of albums, which can be used.
+  assert.match(text(element), /Albums/);
+  assert.ok(byKey(element, `open ${ALBUM.media_content_id}`));
+  assert.ok(byKey(element, "back"));
+  // Another try asks for the same album again.
+  answers[ALBUM.media_content_id] = { ...ALBUM, children: [TRACK] };
+  byKey(element, "retry").fire("click");
+  await settle();
+  assert.equal(hass.messages[hass.messages.length - 1].media_content_id, ALBUM.media_content_id);
+  assert.match(text(element), /1\. Feel/);
+  assert.doesNotMatch(text(element), /not found/);
+  // And going back from a failed open clears the error.
+  answers[TRACK.media_content_id] = new Error("nothing there");
+  byKey(element, "back").fire("click");
+  assert.doesNotMatch(text(element), /not found|nothing there/);
 });
 
 test("the library is asked for again when the player comes back", async () => {
@@ -260,6 +348,40 @@ test("the speaker is picked from the player's sources", async () => {
       ["Office", true],
     ],
   );
+});
+
+test("the menu never shows a speaker that is not the chosen one", async () => {
+  // The player names a speaker that is not on its list (left out under
+  // Configure, or an older player): nothing may look chosen.
+  const stray = makeCard(makeHass(playerState("idle", { source: "Attic" })));
+  const shown = shownOption(byKey(stray, "speaker"));
+  assert.equal(shown.textContent, "Pick a speaker");
+  assert.equal(byKey(stray, "speaker").children.filter((option) => option.selected).length, 1);
+
+  // One speaker on offer and none chosen: it can be picked, because it is
+  // not already the option on show.
+  const hass = makeHass(playerState("idle", { source_list: ["Kitchen"] }));
+  const single = makeCard(hass);
+  const menu = byKey(single, "speaker");
+  assert.equal(shownOption(menu).textContent, "Pick a speaker");
+  assert.equal(shownOption(menu).disabled, true);
+  menu.fire("change", { value: "Kitchen" });
+  assert.deepEqual(hass.services, [["media_player", "select_source", { source: "Kitchen" }, { entity_id: PLAYER }]]);
+
+  // With no speaker at all the menu says so and cannot be opened.
+  const none = byKey(makeCard(makeHass(playerState("idle", { source_list: [] }))), "speaker");
+  assert.equal(shownOption(none).textContent, "No speaker found");
+  assert.equal(none.disabled, true);
+});
+
+test("while a track is being got ready it can be called off", () => {
+  const hass = makeHass(playerState("buffering", { queue_size: 2, queue_position: 1 }));
+  const element = makeCard(hass);
+  const button = byKey(element, "toggle");
+  assert.equal(button.getAttribute("aria-label"), "Stop");
+  assert.equal(button.disabled, false);
+  button.fire("click");
+  assert.deepEqual(hass.services.map(([, service]) => service), ["media_stop"]);
 });
 
 test("the buttons call the player's actions", async () => {
