@@ -6,15 +6,16 @@ server as sensors, puts the server's library in the media browser, and adds
 a player with a dashboard card: pick a speaker of the house, play an album
 on it, and control what is playing.
 
-> **Status: the sensors have had one trial on a real system; the media
-> browser, the player and the card have had none.** On 2026-12-23 the
-> integration was installed in one Home Assistant (Core 2026.12.2), by hand
-> and then from the Marketplace, and set up with no key against one SOUND
-> server (1.4.68). The player and the card were tried the same day in a
-> throwaway Home Assistant with a pretend SOUND server and pretend speakers.
-> Nothing has been browsed with a key on a real server, and nothing has been
-> played on a real speaker. See [What has been tried](#what-has-been-tried)
-> and [What has not been tried](#what-has-not-been-tried).
+> **Status: tried on one real system, without a key. Nothing has been
+> browsed with a key on a real server, and nothing has been played on a real
+> speaker.** On 2026-12-23 the integration was installed in one Home
+> Assistant, by hand and from the Marketplace, and set up with no key
+> against one SOUND server (1.4.68): the sensors, the player with its list
+> of speakers, and the card with its "needs a key" notice were seen there.
+> An album playing through was seen only in a throwaway Home Assistant with
+> a pretend SOUND server and pretend speakers. See
+> [What has been tried](#what-has-been-tried) and
+> [What has not been tried](#what-has-not-been-tried).
 
 ## What you get
 
@@ -167,6 +168,11 @@ too. SOUND 1.4.67 hands out a limited key only to an invited family member;
 a key made for an integration is planned. Until then, decide whether you
 want the owner key in Home Assistant, or the sensors without a key.
 
+**Where the owner key is.** Not on SOUND's settings page: the box that shows
+it is on a tab that release builds hide (read in SOUND's code at 1.4.67).
+It is wherever you kept it when the server was set up. The key planned for
+integrations is made, and shown once, on the settings page itself.
+
 **What a speaker is given.** When you play a track, Home Assistant asks SOUND
 for a play address and passes it to the speaker. The player works the same
 way, track by track: it hands the speaker the track as the media browser
@@ -287,6 +293,28 @@ and then report playing for 25 seconds.
 - The speaker picker was set from a script, not by hand: its menu is drawn
   by the operating system and could not be operated in the test browser.
 
+A third trial, late on 2026-12-23, **on the real system again, still with
+no key**: the branch that adds the player and the card, copied by hand over
+the Marketplace's copy, and one restart (Core 2026.12.3 by then).
+
+- The integration loaded as version 0.2.0 with eight entities, the player
+  being the eighth, and nothing from it in the log.
+- The player was idle with an empty queue and no speaker chosen. Its sources
+  were the eight media players of that house that can be told to play
+  something (Apple TV, Roku, and a browser from another custom
+  integration). The two that cannot were left out.
+- The frontend loaded the card by itself. In **Add card > By entity**,
+  picking the SOUND player showed the built-in tile and media control cards
+  drawn for it, and suggested **SOUND player** among the community cards.
+  The card went into a sections view.
+- On the dashboard the card showed "Nothing is playing", the controls, "Pick
+  a speaker", and in the library's place: "Browsing the library needs a key.
+  Add one to your SOUND server under Settings > Devices & services >
+  Streamline SOUND > Reconfigure".
+- No key was entered, so nothing was browsed and nothing was played. The
+  owner key could not be found on SOUND's settings page (see
+  [Keys](#keys-and-what-leaves-your-server)).
+
 ## What has not been tried
 
 - Installing a release from the Marketplace. There is no release yet, so the
@@ -299,15 +327,16 @@ and then report playing for 25 seconds.
 - Playing on any real speaker. A lossless file sent at "High" quality is
   converted to MP3 as it plays the first time; whether Cast, Sonos, AirPlay
   or other speakers accept that stream is unknown.
-- The player and the card on a real Home Assistant, against a real SOUND
-  server, on a real speaker. Above all: whether a real speaker's reports let
-  the next track start (see [Limits](#limits)), which differs from one kind
-  of speaker to the next. How Cast, Sonos and DLNA take a track was read in
-  Home Assistant's code, not seen.
-- The card in the Home Assistant app on a phone, with a screen reader, and
-  on a dashboard in sections view.
-- The built-in media cards on the player, and the card being suggested
-  under **By entity** in the card picker.
+- The player and the card with a key on a real Home Assistant: browsing a
+  real SOUND server, and playing on a real speaker. Above all: whether a
+  real speaker's reports let the next track start (see [Limits](#limits)),
+  which differs from one kind of speaker to the next. How Cast, Sonos and
+  DLNA take a track was read in Home Assistant's code, not seen; Apple TV
+  and Roku were not read.
+- Choosing a speaker on a real system, and its volume through the player.
+- The card in the Home Assistant app on a phone, and with a screen reader.
+- Using the built-in media cards on the player. They were seen drawn, not
+  operated.
 
 ## Development
 
