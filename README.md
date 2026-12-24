@@ -229,6 +229,12 @@ socket.
   queue after a track; **Next** carries on. A track stopped on the speaker
   itself, or one the speaker never starts, ends the queue on purpose: a
   speaker that cannot play the stream is not sent the rest of the album.
+- **Speakers that play inside the request.** Some integrations do not hand
+  the address to the device: they fetch the audio themselves, stream it to
+  the device, and answer only when the track is over. Home Assistant's
+  Apple TV integration does (read in its code, not tried). For those, the
+  end of that request counts as the end of the track, and the track that is
+  playing is stopped before another is sent, so skipping takes a moment.
 - **Somebody else on the speaker.** When something else starts playing on
   the chosen speaker, the player lets go of it. It can tell only when the
   speaker names what it plays.
@@ -330,9 +336,10 @@ the Marketplace's copy, and one restart (Core 2026.12.3 by then).
 - The player and the card with a key on a real Home Assistant: browsing a
   real SOUND server, and playing on a real speaker. Above all: whether a
   real speaker's reports let the next track start (see [Limits](#limits)),
-  which differs from one kind of speaker to the next. How Cast, Sonos and
-  DLNA take a track was read in Home Assistant's code, not seen; Apple TV
-  and Roku were not read.
+  which differs from one kind of speaker to the next. How Cast, Sonos, DLNA
+  and Apple TV take a track was read in Home Assistant's code, not seen;
+  Roku was not read. The stand-in speakers of the tests follow what was
+  read.
 - Choosing a speaker on a real system, and its volume through the player.
 - The card in the Home Assistant app on a phone, and with a screen reader.
 - Using the built-in media cards on the player. They were seen drawn, not
