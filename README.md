@@ -259,9 +259,10 @@ covers without a key.
   The player cannot tell the speaker's first reports from the music
   before, and counts them only when the speaker is still inside the
   request, and playing, 40 seconds after the track was sent. A track
-  shorter than that is over by then and counts for nothing: the next track
-  comes about half a minute late, or, if the speaker shows "paused" after
-  the track, not at all until you press Next.
+  shorter than that is over by then and counts for little or nothing:
+  after one of about 20 seconds or more the next track comes about half a
+  minute late; after a shorter one, or if the speaker shows "paused" after
+  the track, the queue stops until you press Next.
 - **A pause stops the track on those speakers.** A pause there ends the
   request, and with it the track. The player still offers Pause when the
   speaker has one: Home Assistant refuses a pause that is not on offer,
