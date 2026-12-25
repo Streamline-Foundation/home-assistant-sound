@@ -8,9 +8,10 @@
   "codeowners": ["@xtamtamx"],
   "config_flow": true,
   "connectivity": ["network"],
+  "dependencies": ["frontend", "http"],
   "documentation": "https://github.com/Streamline-Foundation/home-assistant-sound",
   "integration_type": "service",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/Streamline-Foundation/home-assistant-sound/issues",
-  "version": "0.1.0"
+  "version": "0.2.0"
 }

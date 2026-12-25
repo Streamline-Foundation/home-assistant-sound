@@ -9,6 +9,7 @@ import pytest
 from custom_components.streamline_sound.const import (
     CONF_KEY_SCOPE,
     CONF_QUALITY,
+    CONF_SPEAKERS,
     DOMAIN,
     SCOPE_LIMITED,
     SCOPE_NONE,
@@ -248,7 +249,7 @@ async def test_reconfigure_cannot_take_another_entrys_address(
 
 
 async def test_options_flow(hass: HomeAssistant, sound: SoundServer) -> None:
-    """The quality sent to speakers can be chosen."""
+    """The quality sent to speakers can be chosen, and the speakers on offer."""
     entry = make_entry(SCOPE_OWNER)
     entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
@@ -258,4 +259,19 @@ async def test_options_flow(hass: HomeAssistant, sound: SoundServer) -> None:
         result["flow_id"], {CONF_QUALITY: "lossless"}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert entry.options == {CONF_QUALITY: "lossless"}
+    assert entry.options == {CONF_QUALITY: "lossless", CONF_SPEAKERS: []}
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {CONF_QUALITY: "lossless", CONF_SPEAKERS: ["media_player.kitchen"]},
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert entry.options == {CONF_QUALITY: "lossless", CONF_SPEAKERS: ["media_player.kitchen"]}
+
+    # Emptying the list in the form leaves the field out. That must clear it.
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {CONF_QUALITY: "lossless"}
+    )
+    assert entry.options == {CONF_QUALITY: "lossless", CONF_SPEAKERS: []}

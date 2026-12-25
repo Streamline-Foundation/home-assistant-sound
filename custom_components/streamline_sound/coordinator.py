@@ -27,6 +27,7 @@ from .const import (
     STATS_WARMING,
     UPDATE_INTERVAL,
 )
+from .library import Library
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -82,6 +83,7 @@ class SoundCoordinator(DataUpdateCoordinator[SoundData]):
             always_update=False,
         )
         self.client = client
+        self.library = Library(client, config_entry.entry_id)
         self.key_scope: str = config_entry.data.get(CONF_KEY_SCOPE, SCOPE_NONE)
         # The last `/health` answer as SOUND sent it, for diagnostics only.
         self.last_health: dict[str, Any] | None = None

@@ -19,3 +19,8 @@ jobs:
         run: pip install -r requirements_test.txt
       - name: Run the tests
         run: pytest
+      - uses: "actions/setup-node@v4"
+        with:
+          node-version: "22"
+      - name: Run the tests of the dashboard card
+        run: node --test tests/card/card.test.mjs

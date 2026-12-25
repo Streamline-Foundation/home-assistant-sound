@@ -54,10 +54,12 @@
       "init": {
         "title": "SOUND options",
         "data": {
-          "quality": "Quality sent to speakers"
+          "quality": "Quality sent to speakers",
+          "speakers": "Speakers to offer"
         },
         "data_description": {
-          "quality": "What a speaker is given when you play a track from the media browser."
+          "quality": "What a speaker is given when you play a track.",
+          "speakers": "The media players the SOUND player lists as speakers. Leave empty to list every media player that can play media."
         }
       }
     }
@@ -151,6 +153,30 @@
     },
     "unknown_item": {
       "message": "That place in the library does not exist."
+    },
+    "no_speaker": {
+      "message": "Pick a speaker first."
+    },
+    "unknown_speaker": {
+      "message": "There is no speaker named {speaker}."
+    },
+    "not_in_library": {
+      "message": "This player only plays music from the SOUND library."
+    },
+    "nothing_there": {
+      "message": "There are no tracks there to play."
+    },
+    "nothing_queued": {
+      "message": "Nothing is queued. Pick something from the library first."
+    },
+    "cannot_start": {
+      "message": "{speaker} could not play the track: {error}"
+    },
+    "place_not_playable": {
+      "message": "That cannot be played. Pick a track, an album or an artist."
+    },
+    "another_server": {
+      "message": "That is in the library of another SOUND server. Use that server's player."
     }
   }
 }

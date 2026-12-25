@@ -14,6 +14,8 @@ from homeassistant.const import CONF_API_KEY, CONF_URL
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
+    EntitySelector,
+    EntitySelectorConfig,
     SelectSelector,
     SelectSelectorConfig,
     TextSelector,
@@ -35,6 +37,7 @@ from .api import (
 from .const import (
     CONF_KEY_SCOPE,
     CONF_QUALITY,
+    CONF_SPEAKERS,
     DEFAULT_QUALITY,
     DOMAIN,
     SCOPE_LIMITED,
@@ -239,9 +242,11 @@ class SoundOptionsFlow(OptionsFlow):
     """Options of a SOUND server."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """Choose the quality of what is sent to a speaker."""
+        """Choose the quality of what is sent to a speaker, and which speakers to offer."""
         if user_input is not None:
-            return self.async_create_entry(data=user_input)
+            # A list emptied in the form comes back missing. Store it empty,
+            # so the player offers every speaker again.
+            return self.async_create_entry(data={CONF_SPEAKERS: [], **user_input})
 
         return self.async_show_form(
             step_id="init",
@@ -253,6 +258,9 @@ class SoundOptionsFlow(OptionsFlow):
                                 options=list(QUALITIES),
                                 translation_key=CONF_QUALITY,
                             )
+                        ),
+                        probatio.Optional(CONF_SPEAKERS): EntitySelector(
+                            EntitySelectorConfig(domain="media_player", multiple=True)
                         ),
                     }
                 ),
