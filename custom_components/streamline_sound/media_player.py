@@ -451,7 +451,13 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
     def _speaker_changed(self, event: Event[EventStateChangedData]) -> None:
         """Take in a new state of the chosen speaker."""
         session = self._session
-        if session is not None and event.data["entity_id"] == session.speaker:
+        if (
+            session is not None
+            and event.data["entity_id"] == session.speaker
+            # A track that still waits to be sent has nothing to do with
+            # what the speaker reports: that is of the track before.
+            and session.taken is not None
+        ):
             self._follow(session, event.data["new_state"])
         self.async_write_ha_state()
 
@@ -588,7 +594,16 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
         if session is None or session.sent_at is None:
             return
         if session.calling:
-            # Still inside its play call: it is playing. The call's end says when it is over.
+            # Still inside its play call: it is playing. The call's end says
+            # when it is over. A speaker that showed "playing" when the
+            # track was sent and has shown nothing else since had its
+            # reports left out, as possibly of the music before. This long
+            # into the call they are of this track, played inside the call.
+            state = self.hass.states.get(session.speaker)
+            if state is not None and state.state == MediaPlayerState.PLAYING:
+                session.busy_before = False
+                session.heard = True
+                session.played_in_call = True
             return
         state = self.hass.states.get(session.speaker)
         if state is None or state.state not in _ACTIVE:
@@ -815,8 +830,6 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
         self._cancel_timer()
         session = _Session(track=track, speaker=speaker)
         self._session = session
-        # A track is wanted there again: it is not to be stopped on sight.
-        self._unwatch(speaker)
         self.async_write_ha_state()
         async with self._gate:
             await self._async_release(speaker, stop=False)
@@ -829,6 +842,10 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
                     self._end_session()
                     self.async_write_ha_state()
                 return
+            # A track is wanted there again: it is not to be stopped on
+            # sight. Only here, when it is this command's turn: a Stop that
+            # was still at work until now set its watch as it finished.
+            self._unwatch(speaker)
             state = self.hass.states.get(speaker)
             session.busy_before = state is not None and state.state == MediaPlayerState.PLAYING
             session.taken = taken = self.hass.loop.create_future()
@@ -1247,10 +1264,14 @@ class SoundPlayer(SoundEntity, MediaPlayerEntity, RestoreEntity):
                 # dealt with it while this one waited.
                 if previous == self._holding():
                     # The old speaker lets go of what it has from us: a
-                    # track that is playing, and one it is still opening. A
-                    # speaker that was only chosen, and never sent anything,
-                    # is left alone.
-                    await self._async_release(previous, stop=True)
+                    # track that is playing, and one it is still opening.
+                    # With nothing playing it is told nothing: what it
+                    # plays by now may not be ours. A play call of ours
+                    # that still runs there is ended all the same. A
+                    # speaker that was only chosen, and never sent
+                    # anything, is left alone.
+                    await self._async_release(previous, stop=moving)
+                    # Either way the hold on it ends with the choice.
                     self._last_sent = None
         if not self._moving or self._index is None:
             # Nothing was playing, or a later command took over: every

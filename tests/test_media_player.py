@@ -1348,6 +1348,58 @@ async def test_a_speaker_that_no_longer_plays_inside_its_call_is_unlearned(
     assert house.state.attributes["pause_stops"] is False
 
 
+async def test_an_album_started_on_a_speaker_inside_its_call_that_was_playing(
+    hass: HomeAssistant, make_house: Any, freezer: FrozenDateTimeFactory
+) -> None:
+    """The speaker plays its own music, and goes from "playing" straight to "playing".
+
+    Its reports cannot be told from the music before, and count for
+    nothing at first. Half a minute on, still inside its call and still
+    playing, it is playing this track: the album goes on after it.
+    """
+    house, kitchen = await _inside_call_house(make_house)
+    kitchen.ends_as = MediaPlayerState.PAUSED
+    kitchen.report(MediaPlayerState.PLAYING, media_content_id="https://radio.example/stream")
+    await _settle()
+    playing = hass.async_create_task(house.play(house.album))
+    await _settle()
+    assert kitchen.state == MediaPlayerState.PLAYING
+    assert not playing.done()
+    await _pass(hass, freezer, timedelta(seconds=11), patient=False)
+    assert await _done_soon(playing)
+    await playing
+    assert house.state.state == MediaPlayerState.PLAYING
+    await _pass(hass, freezer, timedelta(seconds=31), patient=False)
+    # The call lasts as long as the track: 200.5 seconds.
+    await _pass(hass, freezer, timedelta(seconds=201 - 42), patient=False)
+    kitchen.finish()
+    await _settle()
+    assert len(kitchen.requests) == 2
+    assert house.state.attributes["queue_position"] == 2
+    assert house.state.state == MediaPlayerState.PLAYING
+
+
+async def test_stop_on_a_speaker_inside_its_call_that_was_playing_before(
+    hass: HomeAssistant, make_house: Any, freezer: FrozenDateTimeFactory
+) -> None:
+    """Half a minute into its call the track counts as heard: Stop is said once, and nothing is watched."""
+    house, kitchen = await _inside_call_house(make_house)
+    kitchen.report(MediaPlayerState.PLAYING, media_content_id="https://radio.example/stream")
+    await _settle()
+    playing = hass.async_create_task(house.play(house.album))
+    await _pass(hass, freezer, timedelta(seconds=11), patient=False)
+    assert await _done_soon(playing)
+    await playing
+    await _pass(hass, freezer, timedelta(seconds=31), patient=False)
+    await house.call("media_stop")
+    assert kitchen.commands == ["stop"]
+    assert house.state.state == MediaPlayerState.IDLE
+    # Somebody's own music on that speaker right after is left alone.
+    kitchen.report(MediaPlayerState.PLAYING, media_content_id="https://radio.example/stream")
+    await _settle()
+    assert kitchen.commands == ["stop"]
+
+
 async def test_a_short_track_on_a_speaker_inside_its_call(
     hass: HomeAssistant, make_house: Any, sound: SoundServer, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -1710,6 +1762,45 @@ async def test_stop_while_the_next_track_is_being_sent_to_a_speaker_with_no_stop
     assert den.device == "paused"
 
 
+async def test_a_report_before_a_track_is_sent_counts_for_nothing(
+    hass: HomeAssistant, make_house: Any
+) -> None:
+    """Next, and Next again while the first is still being sent.
+
+    The second track waits its turn. A report that comes meanwhile cannot
+    be of it: it has not been sent. Taken for it, a Stop that follows would
+    press the key on that report while the track loads, and watch for
+    nothing.
+    """
+    house, den = await _polled_house(make_house)
+    await house.play(house.album)
+    await _play_on(den)
+    await house.call("repeat_set", repeat="all")
+    den.slow = True
+    first = hass.async_create_task(house.call("media_next_track"))
+    await _settle()
+    second = hass.async_create_task(house.call("media_next_track"))
+    await _settle()
+    den.poll()
+    await _settle()
+    assert den.state == MediaPlayerState.PLAYING
+    assert house.state.state == MediaPlayerState.BUFFERING
+    assert house.state.attributes["pause_stops"] is True
+    den.let_go()
+    await _settle()
+    den.let_go()
+    for task in (first, second):
+        assert await _done_soon(task)
+        await task
+    assert len(den.requests) == 3
+    await house.call("media_stop")
+    assert den.device == "loading"
+    assert den.keys == 0
+    await _play_on(den)
+    assert den.keys == 1
+    assert den.device == "paused"
+
+
 async def test_a_track_heard_playing_is_stopped_at_once_and_not_watched(
     hass: HomeAssistant, make_house: Any
 ) -> None:
@@ -1969,6 +2060,39 @@ async def test_a_speaker_that_plays_on_after_a_stop_and_a_cancel_is_stopped_agai
     assert kitchen.state == MediaPlayerState.IDLE
 
 
+async def test_play_while_a_stop_is_still_at_work(
+    hass: HomeAssistant, make_house: Any, freezer: FrozenDateTimeFactory
+) -> None:
+    """Stop, and Play before the Stop is through: the last one wins.
+
+    The Stop still waits for the speaker to let go of a track it has not
+    played yet, and will watch for that track when it is done. The track
+    Play then sends is not that one, and must not be stopped on sight.
+    """
+    house, kitchen = await _inside_call_house(make_house)
+    kitchen.inside_call = False
+    kitchen.opens_slowly = True
+    playing = hass.async_create_task(house.play(house.album))
+    await _settle()
+    stopping = hass.async_create_task(house.call("media_stop"))
+    await _settle()
+    again = hass.async_create_task(house.call("media_play"))
+    await _settle()
+    assert not stopping.done()
+    assert not again.done()
+    kitchen.opens_slowly = False
+    await _pass(hass, freezer, timedelta(seconds=6), patient=False)
+    for task in (playing, stopping, again):
+        assert await _done_soon(task)
+        await task
+    await _settle()
+    assert kitchen.cancelled == 1
+    assert len(kitchen.requests) == 2
+    assert kitchen.commands == ["stop", "stop"]
+    assert kitchen.state == MediaPlayerState.PLAYING
+    assert house.state.state == MediaPlayerState.PLAYING
+
+
 async def test_a_new_track_is_not_stopped_on_sight(
     hass: HomeAssistant, make_house: Any, freezer: FrozenDateTimeFactory
 ) -> None:
@@ -2017,10 +2141,10 @@ async def test_stop_reaches_the_speaker_that_last_got_a_track(
     assert kitchen.commands == ["stop"]
 
 
-async def test_choosing_another_speaker_lets_go_of_one_the_player_lost_track_of(
+async def test_choosing_another_speaker_with_nothing_playing_leaves_the_old_one_alone(
     hass: HomeAssistant, make_house: Any, freezer: FrozenDateTimeFactory
 ) -> None:
-    """The speaker that last got a track is told to stop when another is chosen, once."""
+    """What the old speaker plays by then may be anybody's. The hold on it ends there."""
     house = await make_house()
     kitchen = house.speakers["media_player.kitchen"]
     office = house.speakers["media_player.office"]
@@ -2029,12 +2153,16 @@ async def test_choosing_another_speaker_lets_go_of_one_the_player_lost_track_of(
     await house.play(house.album)
     await _pass(hass, freezer, timedelta(seconds=31))
     assert house.state.state == MediaPlayerState.IDLE
+    # Hours later the kitchen plays a film. Another speaker is picked.
+    kitchen.report(MediaPlayerState.PLAYING, media_content_id="https://films.example/stream")
+    await hass.async_block_till_done()
     await house.call("select_source", source="Office")
-    assert kitchen.commands == ["stop"]
-    # Nothing was playing, so nothing moves. And nothing is left to stop.
+    assert kitchen.commands == []
+    assert kitchen.state == MediaPlayerState.PLAYING
+    # Nothing was playing, so nothing moves. And Stop no longer reaches it.
     assert not office.requests
     await house.call("media_stop")
-    assert kitchen.commands == ["stop"]
+    assert kitchen.commands == []
     assert office.commands == []
 
 

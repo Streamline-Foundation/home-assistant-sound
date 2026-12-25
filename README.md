@@ -77,13 +77,16 @@ only what is in the SOUND library.
 The **SOUND player** card is a face on that player: the speaker picker, what
 is playing with its cover, the controls, and the library to browse and play
 from. A track picked on an album plays the album from that track; **+** adds
-a track or an album to the end of the queue.
+a track or an album to the end of the queue, and with nothing playing what
+was added starts at once.
 
 The large button plays and pauses. Where a pause would not hold the track
 (see [Limits](#limits)) it says **Stop**, because that is what it does. A
-smaller **Stop** is always beside the controls: it lets go of a speaker that
-is only paused, and it reaches the speaker that last got a track even when
-the card shows nothing playing.
+smaller **Stop** is always beside the controls. It lets go of a speaker that
+is only paused. And it reaches the speaker that last got a track even when
+the card shows nothing playing, whatever that speaker plays by then: until
+it has been told once, another speaker is picked, the queue has played to
+its end, or Home Assistant restarts.
 
 The card comes with the integration. There is nothing else to install and no
 dashboard resource to add:
@@ -259,19 +262,29 @@ covers without a key.
   leave the speaker playing. The pause stops the track and keeps the
   place; Play starts the track again from its beginning. The card shows
   Stop there instead of Pause, and the player's `pause_stops` attribute is
-  on. The same holds on any speaker while a track is still on its way to
-  it. A pause pressed on the speaker itself in a track's last seconds is
+  on. On any other speaker the same holds only until the speaker has taken
+  the track, which for most is the moment its play request returns. A
+  speaker that answers at once and loads the track afterwards (the Roku
+  kind) is passed a pause in that time like any other, as its play/pause
+  key. A pause pressed on the speaker itself in a track's last seconds is
   taken for its end.
 - **Speakers with no Stop.** Some speakers can only be paused, and their
   pause is the play/pause key of a remote: pressed at the wrong moment it
   starts the music instead. Home Assistant's Roku integration works that
   way (read in its code, not tried). Stop pauses such a speaker only when
-  it reports playing, and not a second time unless it has reported
-  something else in between. A track that is still loading there cannot
+  its last report says playing. A track that is still loading there cannot
   be called off: the player lets go, asks the speaker what it is doing,
-  and for 15 seconds pauses it when it reports playing. If the report
+  and for 15 seconds pauses it when it reports playing, and not a second
+  time unless it has reported something else in between. If the report
   comes later than that, the track plays; pause it on the speaker. Stop
-  leaves such a speaker paused on the track, not idle.
+  leaves such a speaker paused on the track, not idle. The last report can
+  be half a second old: a Pause through the player and a Stop right after
+  it, as a script might send them, press the key twice.
+- **A Stop that comes before the track was heard.** On any speaker, when
+  Stop comes before the speaker has reported playing the track, the track
+  may still start. For 15 seconds the speaker is stopped when it reports
+  playing, wherever that music comes from: something else started on it in
+  that time is stopped too.
 - **Somebody else on the speaker.** When something else starts playing on
   the chosen speaker, the player lets go of it. It can tell only when the
   speaker names what it plays. With a speaker that does not (Roku and Apple
@@ -290,12 +303,17 @@ covers without a key.
 - **Commands are taken one at a time.** Pressed quickly one after the
   other, the last one wins: of two speakers picked in a row the music goes
   to the second, and a Stop pressed while SOUND is still being asked for
-  an album calls the album off. The queue going on to its next track by
-  itself is no command: it does not call off an album that was asked for.
+  an album calls the album off. So does a speaker picked in that time,
+  without a message. The queue going on to its next track by itself is no
+  command: it does not call off an album that was asked for. Not called
+  off by a Stop: **+** pressed while nothing plays. What was added starts
+  when SOUND answers; press Stop again.
   Calling off a track that a speaker is still getting ready takes about
   five seconds, and up to twenty with a speaker that does not answer: no
-  stop is waited for without end.
+  stop is waited for without end. A speaker that has not taken a stop by
+  then is let go of all the same; if it plays on, stop it on the speaker.
 - **Moving to another speaker starts the track again** from its beginning.
+  With nothing playing, picking another speaker tells the old one nothing.
 - **From the media browser, one track at a time.** Album play, the queue,
   shuffle and repeat are the player's.
 - **No search** yet.
