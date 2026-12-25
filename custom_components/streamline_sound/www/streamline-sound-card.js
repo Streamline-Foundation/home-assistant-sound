@@ -97,6 +97,9 @@ export function describe(stateObj) {
     duration: Number(attributes.media_duration) || 0,
     shuffle: attributes.shuffle === true,
     repeat,
+    // On some speakers a pause can only stop the track, and so it does
+    // while a track is still on its way. The player says when.
+    pauseStops: attributes.pause_stops === true,
     can: {
       pause: can(FEATURE.PAUSE),
       volume: can(FEATURE.VOLUME_SET),
@@ -425,8 +428,17 @@ class StreamlineSoundCard extends Base {
     return { columns: 12, min_columns: 6, rows: "auto" };
   }
 
-  _act(service, data = {}) {
-    return this._hass.callService("media_player", service, data, { entity_id: this._config.entity });
+  async _act(service, data = {}) {
+    try {
+      await this._hass.callService("media_player", service, data, { entity_id: this._config.entity });
+    } catch {
+      // Home Assistant has said why. A choice that was refused changes
+      // nothing in the player, so nothing would draw the menu or the slider
+      // again, and it would stay on show. Draw them from the player.
+      this._parts.controls.shows = undefined;
+      this._parts.speaker.shows = undefined;
+      this._render();
+    }
   }
 
   _render() {
@@ -469,7 +481,7 @@ class StreamlineSoundCard extends Base {
     this._draw(
       "controls",
       usable
-        ? JSON.stringify([view.playing, view.busy, view.hasQueue, view.can, view.shuffle, view.repeat, view.muted, view.volume])
+        ? JSON.stringify([view.playing, view.busy, view.hasQueue, view.can, view.pauseStops, view.shuffle, view.repeat, view.muted, view.volume])
         : "",
       () => (usable ? [this._controls(view)] : []),
     );
@@ -548,18 +560,20 @@ class StreamlineSoundCard extends Base {
   }
 
   _controls(view) {
-    // While a speaker is getting a track ready there is nothing to pause,
-    // but there must be a way to call it off.
-    const toggle =
-      view.playing && view.can.pause
-        ? iconButton("pause", "Pause", () => this._act("media_pause"), { class: "main", "data-key": "toggle" })
-        : view.playing || view.busy
-          ? iconButton("stop", "Stop", () => this._act("media_stop"), { class: "main", "data-key": "toggle" })
-          : iconButton("play", "Play", () => this._act("media_play"), {
-              class: "main",
-              "data-key": "toggle",
-              disabled: !view.hasQueue,
-            });
+    // The main button pauses only where a pause holds the track. On a
+    // speaker where it would stop it, and while a speaker is getting a
+    // track ready, the button says what it does: Stop.
+    const pauses = view.playing && view.can.pause && !view.pauseStops;
+    const stops = !pauses && (view.playing || view.busy);
+    const toggle = pauses
+      ? iconButton("pause", "Pause", () => this._act("media_pause"), { class: "main", "data-key": "toggle" })
+      : stops
+        ? iconButton("stop", "Stop", () => this._act("media_stop"), { class: "main", "data-key": "toggle" })
+        : iconButton("play", "Play", () => this._act("media_play"), {
+            class: "main",
+            "data-key": "toggle",
+            disabled: !view.hasQueue,
+          });
     const row = [
       iconButton("previous", "Previous track", () => this._act("media_previous_track"), {
         "data-key": "previous",
@@ -570,6 +584,11 @@ class StreamlineSoundCard extends Base {
         "data-key": "next",
         disabled: !view.hasQueue,
       }),
+      // Always in its place, so no button moves under a finger when a track
+      // starts. A paused speaker is let go of with it, and so is one the
+      // player has lost track of: Stop reaches the speaker that last got a
+      // track. Off only while the main button is Stop itself.
+      iconButton("stop", "Stop", () => this._act("media_stop"), { "data-key": "stop", disabled: stops }),
     ];
     if (view.can.shuffle) {
       row.push(
@@ -603,6 +622,10 @@ class StreamlineSoundCard extends Base {
       );
     }
     if (view.can.volume && view.volume !== null) {
+      // Draw what was held back while the slider was being dragged, once
+      // the finger is off it. Also when it is let go where it was, which
+      // changes nothing and so sends nothing.
+      const letGo = () => this._stale && setTimeout(() => this._render(), 0);
       row.push(
         h("input", {
           type: "range",
@@ -614,9 +637,10 @@ class StreamlineSoundCard extends Base {
           "data-key": "volume",
           onchange: (event) => {
             this._act("volume_set", { volume_level: Number(event.target.value) / 100 });
-            // Draw what was held back while the slider was being dragged.
-            if (this._stale) setTimeout(() => this._render(), 0);
+            letGo();
           },
+          onpointerup: letGo,
+          onpointercancel: letGo,
         }),
       );
     }

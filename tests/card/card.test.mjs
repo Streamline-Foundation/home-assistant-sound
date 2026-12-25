@@ -56,9 +56,12 @@ function makeHass(stateObj, answers = {}) {
     entities: { [PLAYER]: { platform: "streamline_sound" }, "media_player.kitchen": { platform: "cast" } },
     services: [],
     messages: [],
+    // Actions Home Assistant refuses, by name, as it does a speaker that
+    // cannot be chosen or a volume that cannot be set.
+    refused: new Set(),
     callService: (...call) => {
       hass.services.push(call);
-      return Promise.resolve();
+      return hass.refused.has(call[1]) ? Promise.reject(new Error("refused")) : Promise.resolve();
     },
     callWS: (message) => {
       hass.messages.push(message);
@@ -384,6 +387,155 @@ test("while a track is being got ready it can be called off", () => {
   assert.deepEqual(hass.services.map(([, service]) => service), ["media_stop"]);
 });
 
+test("where a pause would stop the track the main button says Stop", () => {
+  // The player offers Pause for a speaker that plays inside its call, so
+  // that "pause the music" is not refused, and says that it stops there.
+  const playing = { queue_size: 2, queue_position: 1, source: "Kitchen" };
+  const hass = makeHass(playerState("playing", { ...playing, pause_stops: true }));
+  const element = makeCard(hass);
+  const button = byKey(element, "toggle");
+  assert.equal(button.getAttribute("aria-label"), "Stop");
+  button.fire("click");
+  assert.deepEqual(hass.services.map(([, service]) => service), ["media_stop"]);
+  // The main button is drawn again when only that changes.
+  element.hass = { ...hass, states: { [PLAYER]: playerState("playing", { ...playing, pause_stops: false }) } };
+  assert.equal(byKey(element, "toggle").getAttribute("aria-label"), "Pause");
+  byKey(element, "toggle").fire("click");
+  assert.equal(hass.services[1][1], "media_pause");
+});
+
+test("there is always a Stop", () => {
+  // A speaker that only pauses keeps its track, and the player keeps the
+  // speaker. Stop lets go of it, so it must be there whatever plays.
+  const queued = { queue_size: 2, queue_position: 1, source: "Kitchen" };
+  for (const state of ["playing", "paused", "idle"]) {
+    const hass = makeHass(playerState(state, queued));
+    const element = makeCard(hass);
+    const stop = byKey(element, "stop");
+    assert.equal(stop.getAttribute("aria-label"), "Stop");
+    assert.equal(stop.disabled, false, state);
+    stop.fire("click");
+    assert.deepEqual(hass.services, [["media_player", "media_stop", {}, { entity_id: PLAYER }]], state);
+  }
+  // Also with nothing queued: Stop reaches a speaker the player lost track of.
+  assert.equal(byKey(makeCard(makeHass(playerState())), "stop").disabled, false);
+  // It is in its place, switched off, while the main button is Stop itself.
+  for (const [state, extra] of [["buffering", {}], ["playing", { pause_stops: true }], ["playing", { supported_features: 16 | 32 }]]) {
+    const element = makeCard(makeHass(playerState(state, { ...queued, ...extra })));
+    assert.equal(byKey(element, "toggle").getAttribute("aria-label"), "Stop");
+    assert.equal(byKey(element, "stop").disabled, true, state);
+  }
+  // It never moves: the same place in the row whatever the main button is.
+  const places = ["playing", "paused", "buffering", "idle"].map((state) => {
+    const row = byKey(makeCard(makeHass(playerState(state, queued))), "stop").parent;
+    return row.children.map((node) => node.dataset.key).indexOf("stop");
+  });
+  assert.deepEqual(places, [3, 3, 3, 3]);
+});
+
+test("a choice that Home Assistant refuses does not stay on show", async () => {
+  const state = playerState("playing", { queue_size: 1, queue_position: 1, source: "Kitchen", volume_level: 0.4 });
+  const hass = makeHass(state);
+  const element = makeCard(hass);
+  await settle();
+  // An action that goes through draws nothing: the player's new state will.
+  const menu = byKey(element, "speaker");
+  const slider = byKey(element, "volume");
+  slider.fire("change", { value: "55" });
+  await settle();
+  assert.equal(byKey(element, "volume"), slider);
+  assert.equal(byKey(element, "speaker"), menu);
+  // A pick that is refused changes nothing in the player. The menu shows
+  // the pick, as a browser does, until it is drawn from the player again.
+  hass.refused.add("select_source");
+  for (const option of menu.children) option.selected = option.value === "Office";
+  menu.fire("change", { value: "Office" });
+  assert.equal(shownOption(menu).textContent, "Office");
+  await settle();
+  assert.notEqual(byKey(element, "speaker"), menu);
+  assert.equal(shownOption(byKey(element, "speaker")).textContent, "Kitchen");
+  // The same for a volume that is refused.
+  hass.refused.add("volume_set");
+  const dragged = byKey(element, "volume");
+  dragged.fire("change", { value: "90" });
+  await settle();
+  assert.notEqual(byKey(element, "volume"), dragged);
+  assert.equal(byKey(element, "volume").value, "40");
+});
+
+test("the controls are left alone while the volume is being dragged", async () => {
+  const base = { queue_size: 2, queue_position: 1, source: "Kitchen", volume_level: 0.4 };
+  const hass = makeHass(playerState("playing", base));
+  const element = makeCard(hass);
+  await settle();
+  const slider = byKey(element, "volume");
+  // A finger is on the slider while the speaker reports a new volume and
+  // the track is paused elsewhere. Drawing now would take the slider away.
+  slider.active = true;
+  const paused = { ...hass, states: { [PLAYER]: playerState("paused", { ...base, volume_level: 0.5, media_title: "Feel" }) } };
+  element.hass = paused;
+  assert.equal(byKey(element, "volume"), slider);
+  assert.equal(byKey(element, "toggle").getAttribute("aria-label"), "Pause");
+  // The rest of the card is not held back.
+  assert.match(text(element), /Feel/);
+  // Let go: the volume is sent, and what was held back is drawn.
+  slider.active = false;
+  page.later.length = 0;
+  slider.fire("change", { value: "70" });
+  assert.equal(hass.services[0][1], "volume_set");
+  assert.equal(page.later.length, 1);
+  page.later.pop()();
+  assert.notEqual(byKey(element, "volume"), slider);
+  assert.equal(byKey(element, "volume").value, "50");
+  assert.equal(byKey(element, "toggle").getAttribute("aria-label"), "Play");
+});
+
+test("letting go of the volume where it was still draws what was held back", async () => {
+  // No change, so the slider sends nothing. The finger coming off draws it.
+  const base = { queue_size: 2, queue_position: 1, source: "Kitchen", volume_level: 0.4 };
+  for (const end of ["pointerup", "pointercancel"]) {
+    const hass = makeHass(playerState("playing", base));
+    const element = makeCard(hass);
+    await settle();
+    const slider = byKey(element, "volume");
+    page.later.length = 0;
+    // A touch that held nothing back draws nothing.
+    slider.fire(end);
+    assert.equal(page.later.length, 0, end);
+    slider.active = true;
+    element.hass = { ...hass, states: { [PLAYER]: playerState("paused", base) } };
+    assert.equal(byKey(element, "toggle").getAttribute("aria-label"), "Pause", end);
+    slider.active = false;
+    slider.fire(end);
+    assert.equal(page.later.length, 1, end);
+    page.later.pop()();
+    assert.notEqual(byKey(element, "volume"), slider, end);
+    assert.equal(byKey(element, "toggle").getAttribute("aria-label"), "Play", end);
+    assert.equal(hass.services.length, 0, end);
+    // Drawn, nothing is held back any more: a later touch draws nothing.
+    byKey(element, "volume").fire(end);
+    assert.equal(page.later.length, 0, end);
+  }
+});
+
+test("a part that is drawn again gives the keyboard back", async () => {
+  const queued = { queue_size: 2, queue_position: 1, source: "Kitchen" };
+  const hass = makeHass(playerState("playing", queued));
+  const element = makeCard(hass);
+  await settle();
+  const next = byKey(element, "next");
+  next.focus();
+  element.hass = { ...hass, states: { [PLAYER]: playerState("paused", queued) } };
+  const again = byKey(element, "next");
+  assert.notEqual(again, next);
+  assert.equal(element.shadowRoot.activeElement, again);
+  // A part that is not drawn again keeps its node, and so the keyboard.
+  const menu = byKey(element, "speaker");
+  menu.focus();
+  element.hass = { ...hass, states: { [PLAYER]: playerState("playing", queued) } };
+  assert.equal(element.shadowRoot.activeElement, menu);
+});
+
 test("the buttons call the player's actions", async () => {
   const playing = playerState("playing", {
     queue_size: 2,
@@ -513,6 +665,9 @@ test("covers are loaded from Home Assistant", async () => {
     pictures.map((image) => image.src),
     ["/api/media_player_proxy/media_player.sound?token=t&cache=c", TRACK.thumbnail],
   );
+  // A cover in the list is fetched only when it is scrolled into view. A
+  // browser may fetch as soon as it has the address, so "lazy" comes first.
+  assert.equal(pictures[1].loadingAtSrc, "lazy");
 });
 
 // The one timer.
@@ -568,6 +723,8 @@ test("the state of the player is read into what the card shows", () => {
   assert.equal(view.queue, "2 of 3");
   assert.equal(view.repeat, "off");
   assert.deepEqual(view.can, { pause: false, volume: true, mute: false, previous: false, next: false, shuffle: false, repeat: false });
+  assert.equal(view.pauseStops, false);
+  assert.equal(describe(playerState("playing", { pause_stops: true })).pauseStops, true);
   assert.deepEqual(["off", "all", "one"].map(nextRepeat), ["all", "one", "off"]);
 });
 

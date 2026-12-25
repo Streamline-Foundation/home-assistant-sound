@@ -22,8 +22,22 @@ export class FakeNode {
     this.title = "";
     this.hidden = false;
     this.disabled = false;
-    if (tag === "img") Object.assign(this, { src: "", alt: "", loading: "" });
-    if (tag === "input") Object.assign(this, { type: "text", min: "", max: "", step: "", value: "" });
+    if (tag === "img") {
+      Object.assign(this, { alt: "", loading: "" });
+      // A browser may start fetching a picture as soon as it has an address.
+      // What `loading` said at that moment is kept, for the test of the order.
+      let src = "";
+      Object.defineProperty(this, "src", {
+        enumerable: true,
+        get: () => src,
+        set: (value) => {
+          src = value;
+          this.loadingAtSrc = this.loading;
+        },
+      });
+    }
+    // `active` stands for a finger or the mouse held down on the element.
+    if (tag === "input") Object.assign(this, { type: "text", min: "", max: "", step: "", value: "", active: false });
     if (tag === "button") this.type = "submit";
     if (tag === "option") Object.assign(this, { value: "", selected: false });
     if (tag === "select") this.value = "";
@@ -87,7 +101,9 @@ export class FakeNode {
 
   // The two selectors the card itself uses.
   querySelector(selector) {
-    if (selector.includes(":active")) return null;
+    if (selector === 'input[type="range"]:active') {
+      return this.all().find((node) => node.tagName === "INPUT" && node.type === "range" && node.active) ?? null;
+    }
     return this.querySelectorAll(selector)[0] ?? null;
   }
 
@@ -130,6 +146,7 @@ export function shownOption(select) {
 export function installPage() {
   const defined = new Map();
   const timers = [];
+  const later = [];
   globalThis.HTMLElement = FakeElement;
   globalThis.document = {
     createElement: (tag) => new FakeNode(tag),
@@ -143,5 +160,7 @@ export function installPage() {
   // Timers are counted, not run: nothing in a test waits on real time.
   globalThis.setInterval = (callback, delay) => timers.push({ callback, delay }) && timers.length;
   globalThis.clearInterval = () => {};
-  return { defined, timers };
+  // What the card puts off is kept, for a test to run when it chooses.
+  globalThis.setTimeout = (callback) => later.push(callback);
+  return { defined, timers, later };
 }

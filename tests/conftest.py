@@ -14,6 +14,7 @@ in the request the way SOUND's `simpleAuth` does
 
 from collections.abc import Callable
 import copy
+import inspect
 import json
 import pathlib
 import re
@@ -157,6 +158,9 @@ class SoundServer:
             return reply(404, {"error": "TRACK_NOT_FOUND"})
         if callable(payload):
             payload = payload(url, key)
+        if inspect.isawaitable(payload):
+            # A route that takes its time, as SOUND may.
+            payload = await payload
         if isinstance(payload, Exception):
             raise payload
         if isinstance(payload, tuple):

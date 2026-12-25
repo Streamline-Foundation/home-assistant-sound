@@ -50,9 +50,9 @@ the playing on a speaker you choose:
 - **It keeps a queue.** Play an album, an artist or the recently added list,
   and it sends the speaker one track after the other. The queue lives in
   Home Assistant, so the music goes on with the dashboard closed.
-- **Play, pause, stop, next, previous, shuffle and repeat** are its own.
-  **Volume, mute and seek** are passed on to the speaker, and offered when
-  the speaker has them.
+- **Play, stop, next, previous, shuffle and repeat** are its own.
+  **Pause, volume, mute and seek** are passed on to the speaker, and
+  offered when the speaker has them.
 
 It is an ordinary media player, so the built-in media cards, automations and
 voice work with it too:
@@ -78,6 +78,12 @@ The **SOUND player** card is a face on that player: the speaker picker, what
 is playing with its cover, the controls, and the library to browse and play
 from. A track picked on an album plays the album from that track; **+** adds
 a track or an album to the end of the queue.
+
+The large button plays and pauses. Where a pause would not hold the track
+(see [Limits](#limits)) it says **Stop**, because that is what it does. A
+smaller **Stop** is always beside the controls: it lets go of a speaker that
+is only paused, and it reaches the speaker that last got a track even when
+the card shows nothing playing.
 
 The card comes with the integration. There is nothing else to install and no
 dashboard resource to add:
@@ -246,26 +252,49 @@ covers without a key.
   Apple TV integration does (read in its code, not tried). For those, the
   end of that request counts as the end of the track, and the track that is
   playing is stopped before another is sent, so skipping takes a moment.
-- **No pause on those speakers.** A pause there ends the request, and with
-  it the track, so the player does not offer one while such a speaker
-  plays: the card shows Stop. A pause that comes anyway, from a voice
-  assistant or an automation, stops the track and keeps the place; Play
-  starts the track again from its beginning. A pause pressed on the
-  speaker itself in a track's last seconds is taken for its end.
+- **A pause stops the track on those speakers.** A pause there ends the
+  request, and with it the track. The player still offers Pause when the
+  speaker has one: Home Assistant refuses a pause that is not on offer,
+  and "pause the music" from a voice assistant or an automation must not
+  leave the speaker playing. The pause stops the track and keeps the
+  place; Play starts the track again from its beginning. The card shows
+  Stop there instead of Pause, and the player's `pause_stops` attribute is
+  on. The same holds on any speaker while a track is still on its way to
+  it. A pause pressed on the speaker itself in a track's last seconds is
+  taken for its end.
+- **Speakers with no Stop.** Some speakers can only be paused, and their
+  pause is the play/pause key of a remote: pressed at the wrong moment it
+  starts the music instead. Home Assistant's Roku integration works that
+  way (read in its code, not tried). Stop pauses such a speaker only when
+  it reports playing, and not a second time unless it has reported
+  something else in between. A track that is still loading there cannot
+  be called off: the player lets go, asks the speaker what it is doing,
+  and for 15 seconds pauses it when it reports playing. If the report
+  comes later than that, the track plays; pause it on the speaker. Stop
+  leaves such a speaker paused on the track, not idle.
 - **Somebody else on the speaker.** When something else starts playing on
   the chosen speaker, the player lets go of it. It can tell only when the
   speaker names what it plays. With a speaker that does not (Roku and Apple
   TV do not), the player goes on believing its track is playing, and may
-  send its next track when the other programme ends. Stop on the card
-  before using the speaker for something else.
+  send its next track when the other programme ends. Press Stop on the
+  card before using the speaker for something else.
+- **A speaker left out under Configure while it plays** finishes its track,
+  and the queue stops there. The music never moves to another speaker by
+  itself. Next is refused, and so is Play once the track is over, until a
+  speaker is picked; Stop still reaches the speaker that was playing.
 - **A restart of Home Assistant forgets the queue.** An ordinary speaker
   goes on with the track it has, and stops after it. A speaker that plays
   inside the request stops at once, also when the SOUND server's entry is
   reloaded, as it is when you change its key. The chosen speaker is
   remembered.
 - **Commands are taken one at a time.** Pressed quickly one after the
-  other, the last one wins. Calling off a track that a speaker is still
-  getting ready can take a few seconds.
+  other, the last one wins: of two speakers picked in a row the music goes
+  to the second, and a Stop pressed while SOUND is still being asked for
+  an album calls the album off. The queue going on to its next track by
+  itself is no command: it does not call off an album that was asked for.
+  Calling off a track that a speaker is still getting ready takes about
+  five seconds, and up to twenty with a speaker that does not answer: no
+  stop is waited for without end.
 - **Moving to another speaker starts the track again** from its beginning.
 - **From the media browser, one track at a time.** Album play, the queue,
   shuffle and repeat are the player's.
@@ -361,10 +390,11 @@ the Marketplace's copy, and one restart (Core 2026.12.3 by then).
 - The player and the card with a key on a real Home Assistant: browsing a
   real SOUND server, and playing on a real speaker. Above all: whether a
   real speaker's reports let the next track start (see [Limits](#limits)),
-  which differs from one kind of speaker to the next. How Cast, Sonos, DLNA
-  and Apple TV take a track was read in Home Assistant's code, not seen;
-  Roku was not read. The stand-in speakers of the tests follow what was
-  read.
+  which differs from one kind of speaker to the next. How Cast, Sonos,
+  DLNA, Apple TV and Roku take a track, and how Apple TV and Roku stop and
+  pause, was read in Home Assistant's code at 2026.12.3, not seen. What a
+  Roku does with its play/pause key while it loads a track is not known.
+  The stand-in speakers of the tests follow what was read.
 - Choosing a speaker on a real system, and its volume through the player.
 - The card in the Home Assistant app on a phone, and with a screen reader.
 - Using the built-in media cards on the player. They were seen drawn, not
