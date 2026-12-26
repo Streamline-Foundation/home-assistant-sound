@@ -255,6 +255,14 @@ covers without a key.
   Apple TV integration does (read in its code, not tried). For those, the
   end of that request counts as the end of the track, and the track that is
   playing is stopped before another is sent, so skipping takes a moment.
+- **An album started on such a speaker while it plays something else.**
+  The player cannot tell the speaker's first reports from the music
+  before, and counts them only when the speaker is still inside the
+  request, and playing, 40 seconds after the track was sent. A track
+  shorter than that is over by then and counts for little or nothing:
+  after one of about 20 seconds or more the next track comes about half a
+  minute late; after a shorter one, or if the speaker shows "paused" after
+  the track, the queue stops until you press Next.
 - **A pause stops the track on those speakers.** A pause there ends the
   request, and with it the track. The player still offers Pause when the
   speaker has one: Home Assistant refuses a pause that is not on offer,
